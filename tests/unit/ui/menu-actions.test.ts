@@ -111,6 +111,32 @@ describe('menu actions follow the mode', () => {
     expect(wire(app.graphics)).toBe(true);
   });
 
+  it('AN2 View ▸ Rulers, Grid and Snap switch the drawing mode showing, and nothing elsewhere', () => {
+    const { app } = testApp();
+    const actions = menuActions(app);
+    const view = (a: typeof app.graphics) => a.store.get().history.present.view;
+    for (const [mode, a] of [
+      ['Graphics', app.graphics],
+      ['Animation', app.animation],
+    ] as const) {
+      ui.mode = mode;
+      const was = view(a);
+      actions.rulers();
+      actions.grid();
+      actions.snap();
+      expect(view(a).rulers).toBe(!was.rulers);
+      expect(view(a).grid.show).toBe(!was.grid.show);
+      expect(view(a).snap).toMatchObject({ grid: false, guides: false, objects: false });
+      expect(a.store.get().history.past).toHaveLength(0);
+    }
+    const [g, n] = [view(app.graphics), view(app.animation)];
+    ui.mode = 'Video';
+    actions.rulers();
+    actions.grid();
+    actions.snap();
+    expect([view(app.graphics), view(app.animation)]).toEqual([g, n]);
+  });
+
   it('GV8 File ▸ Place Template… places it in the drawing mode showing, else in Graphics mode', async () => {
     const { app } = testApp();
     const actions = menuActions(app);

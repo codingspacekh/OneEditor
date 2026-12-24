@@ -60,6 +60,23 @@ describe('M21 G2, GB1: the Layers panel in Graphics mode', () => {
     expect(s.doc().layers[1]!.clip).toBeUndefined();
   });
 
+  it('SUGGESTIONS 39: Paint on mask chooses between the mask and the picture', async () => {
+    const s = await open('Graphics');
+    const look = () => within(s.panel().getByRole('group', { name: 'Layer look' }));
+    await fireEvent.click(s.panel().getByRole('button', { name: 'New pixel layer' }));
+    expect(look().queryByRole('button', { name: 'Paint on mask' })).toBeNull();
+    await fireEvent.click(look().getByRole('button', { name: 'Add mask' }));
+    const paint = look().getByRole('button', { name: 'Paint on mask' });
+    expect(paint.getAttribute('aria-pressed')).toBe('true');
+    expect(s.panel().getByText(/black hides, white shows/i)).toBeTruthy();
+    await fireEvent.click(paint);
+    expect(paint.getAttribute('aria-pressed')).toBe('false');
+    expect(s.g.store.get().editingMask).toBe(false);
+    expect(s.panel().queryByText(/black hides, white shows/i)).toBeNull();
+    await fireEvent.click(paint);
+    expect(s.g.store.get().editingMask).toBe(true);
+  });
+
   it('adds, applies and deletes a pixel layer’s mask', async () => {
     const s = await open('Graphics');
     const look = () => within(s.panel().getByRole('group', { name: 'Layer look' }));

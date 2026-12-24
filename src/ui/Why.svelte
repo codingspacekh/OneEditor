@@ -1,8 +1,9 @@
 <script lang="ts">
-  // T5, N17: "Why use this?" — a small link under a tool's heading. Resting the mouse on it (or
-  // focusing it) shows the explanation in a floating tooltip above everything else, dialogs
-  // included; clicking pins it open until clicked again, Escape, or a click elsewhere. It never
-  // changes the layout around it. The text is arranged to read at a glance: the short answer, the
+  // T5, N17: "Why use this?" — a small link under a tool's heading. Resting the mouse on it shows
+  // the explanation in a floating tooltip above everything else, dialogs included; clicking (or
+  // Enter or Space) pins it open until clicked again, Escape, or a click elsewhere. Tab passing
+  // over it does not open it, as it would cover the button wanted next. It never changes the
+  // layout around it. The text is arranged to read at a glance: the short answer, the
   // reasons as points, and the syllabus point it belongs to.
   import { onDestroy, tick } from 'svelte';
   import { WHY, explain, toolById, type ToolId } from '../core/effects/help.ts';
@@ -31,7 +32,6 @@
   let pinned = $state(false);
   let place = $state({ left: 0, top: 0, above: false });
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
-  let refocusing = false;
 
   const GAP = 6;
   const EDGE = 8;
@@ -92,10 +92,8 @@
       e.stopPropagation();
       e.preventDefault();
       close();
-      // Back to the link for keyboard users, without opening the tooltip again.
-      refocusing = true;
+      // Back to the link for keyboard users.
       trigger?.focus();
-      refocusing = false;
     }
   }
 
@@ -112,13 +110,6 @@
     if (trigger?.contains(target) || panel?.contains(target)) return;
     close();
   }
-
-  // Escape closes an open tooltip first (caught before a dialog's own Escape can close the dialog).
-  $effect(() => {
-    if (!open) return;
-    document.addEventListener('keydown', onWindowKey, true);
-    return () => document.removeEventListener('keydown', onWindowKey, true);
-  });
 
   onDestroy(() => {
     if (hideTimer) clearTimeout(hideTimer);
@@ -141,7 +132,6 @@
       onclick={toggle}
       onpointerenter={show}
       onpointerleave={hideSoon}
-      onfocus={() => !refocusing && show()}
       onblur={hideSoon}><Icon name="help" size={13} /><span>{title}</span></button
     >
   </span>{/if}

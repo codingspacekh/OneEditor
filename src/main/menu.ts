@@ -197,6 +197,11 @@ export function menuTemplate(
         item('Show / Hide Right Panel', 'CmdOrCtrl+Alt+2', 'toggleRight'),
         item('Show / Hide Timeline', 'CmdOrCtrl+Alt+3', 'toggleBottom'),
         item('Reset Layout', '', 'resetLayout'),
+        { type: 'separator' },
+        // AN2: the drawing modes' helpers, also in the tool strip's View options.
+        item('Rulers', '', 'rulers'),
+        item('Grid', '', 'grid'),
+        item('Snap', '', 'snap'),
         // GV7 (M19): Animation and Graphics mode's outline view; ⌘Y as Illustrator (Ctrl+Y is
         // Redo on Windows).
         item('Outline', mac ? 'Cmd+Y' : 'Ctrl+Shift+Y', 'outline'),

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { addEffect, setFade, setPanZoom, setTransition } from '../../../src/app/commands.ts';
+import { tick } from 'svelte';
+import {
+  addEffect,
+  setFade,
+  setPanZoom,
+  setProjectSettings,
+  setTransition,
+} from '../../../src/app/commands.ts';
 import Preview from '../../../src/ui/Preview.svelte';
 import { setDuration } from '../../../src/app/commands.ts';
 import { addMainItem } from '../../../src/app/commands.ts';
@@ -36,6 +43,26 @@ describe('preview player', () => {
     app.addToTimeline(app.store.get().history.present.media[0]!.id);
     await Promise.resolve();
     expect(document.querySelector('img')!.getAttribute('src')).toBe(toMediaUrl('/m/photo.jpg'));
+  });
+
+  it('SUGGESTIONS 40: shows a clip of another shape as the project fits it, as the export does', async () => {
+    const { app, importFiles } = testApp();
+    await importFiles('/m/photo.jpg');
+    const photo = app.store.get().history.present.media[0]!.id;
+    app.addToTimeline(photo);
+    app.addToTimeline(photo);
+    const second = app.store.get().history.present.timeline.main[1]!.id;
+    app.edit(setTransition(second, { effectId: 'transition.dissolve', duration: 2 }));
+    app.setPlayhead(3.5);
+    render(Preview, { props: { app } });
+    const fits = () => [...document.querySelectorAll('img')].map((i) => i.style.objectFit);
+    expect(fits()).toEqual(['contain', 'contain']);
+    app.edit(setProjectSettings({ fit: 'crop' }));
+    await tick();
+    expect(fits()).toEqual(['cover', 'cover']);
+    app.edit(setProjectSettings({ fit: 'stretch' }));
+    await tick();
+    expect(fits()).toEqual(['fill', 'fill']);
   });
 
   it('shows a title slide as its colour', async () => {

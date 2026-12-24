@@ -55,6 +55,16 @@ describe('V4 text layout in the frame', () => {
     expect([l.box.x, l.box.y, l.box.width, l.box.height]).toEqual([x, y, 300, 72]);
   });
 
+  it('moves down (or up) from its place by a share of the height, never off the screen', () => {
+    const y = (down: number) =>
+      layoutText('0123456789', style({ position: 'centre', down }), HD, measure).box.y;
+    expect(y(0)).toBe(504);
+    expect(y(10)).toBe(504 + 108);
+    expect(y(-10)).toBe(504 - 108);
+    expect(y(90)).toBe(1080 - 72);
+    expect(y(-90)).toBe(0);
+  });
+
   it('aligns each line inside the block', () => {
     const l = layoutText('abcd\nab', style({ align: 'right', position: 'top-left' }), HD, measure);
     expect(l.lineX).toEqual([96, 96 + 60]);

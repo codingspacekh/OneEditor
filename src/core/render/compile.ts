@@ -25,7 +25,7 @@ import type {
 import { motionExpressions } from '../text/motion.ts';
 import { volumeExpression } from '../model/volume-changes.ts';
 import { atempoChain, fitFilter, num } from './filters.ts';
-import { overlayDuration } from '../model/overlay.ts';
+import { backToFront, overlayDuration } from '../model/overlay.ts';
 import { overlayPicture, overlayPosition, overlaySound } from './overlay.ts';
 import {
   codecArgs,
@@ -337,7 +337,9 @@ export function compileProject(project: Project, options: RenderOptions): Render
           ...filters,
           `[vout]trim=start=${num(snapshotStretch(frameAt, settings.fps)[0])}:end=${num(snapshotStretch(frameAt, settings.fps)[1])}[snap]`,
         ].join(';'),
-        ...['-map', '[snap]', '-update', '1', '-an'],
+        // Passthrough: only the stretch's own frames are written. FFmpeg would otherwise repeat the
+        // first one for all the time before it (a snapshot at 28 s took more than a minute).
+        ...['-map', '[snap]', '-fps_mode', 'passthrough', '-update', '1', '-an'],
       ],
       duration: total,
       hasAudio: false,
@@ -405,7 +407,7 @@ export function projectHasSound(project: Project): boolean {
 
 /** V20: the pictures and videos over the video that start before it ends, and how long each is fed. */
 function shownOverlays(project: Project, total: Seconds): { item: OverlayItem; shown: Seconds }[] {
-  return (project.timeline.overlay ?? [])
+  return backToFront(project.timeline.overlay ?? [])
     .map((item) => ({ item, shown: Math.min(overlayDuration(item), total - item.start) }))
     .filter((o) => o.shown > 1e-6);
 }

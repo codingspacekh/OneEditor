@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import Timeline from '../../../src/ui/Timeline.svelte';
+import { showPlayhead } from '../../../src/ui/ui-state.svelte.ts';
 import { testApp } from '../../helpers/test-app.ts';
 
 async function withTwoItems() {
@@ -39,6 +41,42 @@ describe('timeline (main track)', () => {
     expect(clip.getAttribute('aria-pressed')).toBe('true');
     await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(app.store.get().history.present.timeline.main).toHaveLength(1);
+  });
+
+  it('SUGGESTIONS 41: scrolls to the playhead when it goes out of sight', async () => {
+    const { app } = await withTwoItems();
+    render(Timeline, { props: { app } });
+    const scroller = document.querySelector('.scroller') as HTMLElement;
+    Object.defineProperty(scroller, 'clientWidth', { value: 200 });
+    app.setPlayhead(2); // 80 px: in sight
+    await tick();
+    expect(scroller.scrollLeft).toBe(0);
+    app.setPlayhead(10); // 400 px: past the right edge
+    await tick();
+    expect(scroller.scrollLeft).toBe(360);
+    app.setPlayhead(0);
+    await tick();
+    expect(scroller.scrollLeft).toBe(0);
+    // Scrolled by hand with the playhead at the start already: the button still shows it.
+    scroller.scrollLeft = 300;
+    await tick();
+    expect(scroller.scrollLeft).toBe(300);
+    showPlayhead();
+    await tick();
+    expect(scroller.scrollLeft).toBe(0);
+  });
+
+  it('SUGGESTIONS 41: dragging along the ruler does not make the timeline jump', async () => {
+    const { app } = await withTwoItems();
+    render(Timeline, { props: { app } });
+    const scroller = document.querySelector('.scroller') as HTMLElement;
+    Object.defineProperty(scroller, 'clientWidth', { value: 200 });
+    await fireEvent.mouseDown(document.querySelector('.ruler')!, { clientX: 100 });
+    await fireEvent.mouseMove(window, { clientX: 240 });
+    await tick();
+    expect(app.store.get().playhead).toBe(6);
+    expect(scroller.scrollLeft).toBe(0);
+    await fireEvent.mouseUp(window);
   });
 
   it('shows the total length', async () => {

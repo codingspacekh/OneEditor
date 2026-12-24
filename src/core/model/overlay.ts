@@ -58,20 +58,51 @@ export function createOverlayItem(
   throw new EditError('Only a picture or a video can go over the video.');
 }
 
-/** Items on the overlay track may touch but must not overlap. */
-export function assertFitsOverlayTrack(track: readonly OverlayItem[], item: OverlayItem): void {
-  const end = item.start + overlayDuration(item);
-  const clash = track.some(
-    (o) =>
-      o.id !== item.id &&
-      item.start < o.start + overlayDuration(o) - EPSILON &&
-      o.start < end - EPSILON,
+// Two things can be over the video at once (a logo in a corner while a picture-in-picture plays):
+// each is on one of two tracks, the one in front (`above`) drawn over the other. On one track
+// items may touch but never overlap.
+
+const overlap = (a: OverlayItem, b: OverlayItem): boolean =>
+  a.id !== b.id &&
+  a.start < b.start + overlayDuration(b) - EPSILON &&
+  b.start < a.start + overlayDuration(a) - EPSILON;
+
+/** On the other track; `above` is left out of the project when it is not used. */
+function flipped<T extends OverlayItem>(item: T): T {
+  const { above, ...rest } = item;
+  return (above ? rest : { ...rest, above: true }) as T;
+}
+
+/** The item on the track it fits on: its own when it is free, else the other; refused if neither. */
+export function fitOverlay<T extends OverlayItem>(others: readonly OverlayItem[], item: T): T {
+  const taken = (above: boolean) =>
+    others.some((o) => (o.above ?? false) === above && overlap(o, item));
+  if (!taken(item.above ?? false)) return item;
+  if (!taken(!item.above)) return flipped(item);
+  throw new EditError(
+    'Two pictures or videos are already over the video at that time. Move this one, or make one of them shorter.',
   );
-  if (clash) {
-    throw new EditError(
-      'This overlaps another picture or video over the video. Move it, or make one of them shorter.',
-    );
-  }
+}
+
+/** The items as they are drawn: those behind first, those in front last. */
+export function backToFront(items: readonly OverlayItem[]): OverlayItem[] {
+  return [...items.filter((o) => !o.above), ...items.filter((o) => o.above)];
+}
+
+/** The items that show at the same time as this one, for some of it. */
+export function overlappingOverlays(items: readonly OverlayItem[], id: Id): OverlayItem[] {
+  const item = items.find((o) => o.id === id);
+  return item ? items.filter((o) => overlap(o, item)) : [];
+}
+
+/**
+ * The item in front goes behind, or the other way round. What overlaps it changes track with it
+ * (and what overlaps that), so everything still fits.
+ */
+export function swapOverlayOrder(items: readonly OverlayItem[], id: Id): OverlayItem[] {
+  const moving = new Set<Id>([id]);
+  for (const next of moving) for (const o of overlappingOverlays(items, next)) moving.add(o.id);
+  return items.map((o) => (moving.has(o.id) ? flipped(o) : o));
 }
 
 /** Plays only part of a video over the video (as V2 trims a clip). */

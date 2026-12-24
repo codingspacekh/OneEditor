@@ -37,6 +37,7 @@
   import type { PathObject, PathPoint } from '../../core/animation/types.ts';
   import { toMediaUrl } from '../../core/media-url.ts';
   import { animUi, SNAP_PX, ZOOM_STEPS } from './animation-ui.svelte.ts';
+  import { fitWhenLoaded } from './fit-text.ts';
   import { textBox } from './measure.ts';
   import { bentWithText, loadGlyphsFor } from '../../core/graphics/glyphs.ts';
   import PathPoints from './PathPoints.svelte';
@@ -470,6 +471,7 @@
     if (tool === 'text') {
       const p = snapPoint(raw, e.altKey);
       anim.addText({ x: round(p.x), y: round(p.y) }, 'Text', (t) => textBox(t));
+      void fitWhenLoaded(anim, $store.selection);
       animUi.focusText++;
       return;
     }

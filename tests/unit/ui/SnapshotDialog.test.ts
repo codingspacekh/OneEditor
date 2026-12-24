@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import App from '../../../src/ui/App.svelte';
 import { testApp } from '../../helpers/test-app.ts';
@@ -55,6 +55,21 @@ describe('snapshot dialog (V10, screen 09)', () => {
     expect(app.store.get().history.present.media.map((m) => m.path)).toContain(
       '/cache/snapshots/Bali1.png',
     );
+  });
+
+  it('says it is saving while the picture is made, and cannot be left half done', async () => {
+    const { app } = await open();
+    let done = (): void => {};
+    vi.spyOn(app, 'snapshot').mockReturnValue(new Promise((r) => (done = () => r('id'))));
+    await fireEvent.click(screen.getByRole('button', { name: 'Add to media' }));
+    expect(screen.getByRole('status', { name: 'Snapshot progress' }).textContent).toMatch(
+      /saving the picture/i,
+    );
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(button('Saving…').disabled).toBe(true);
+    expect(button('Cancel').disabled).toBe(true);
+    done();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Snapshot' })).toBeNull());
   });
 
   it('explains why a still is useful (T5) and can be cancelled', async () => {

@@ -11,7 +11,7 @@
   import PreviewLayer from './PreviewLayer.svelte';
   import PreviewOverlay from './PreviewOverlay.svelte';
   import PreviewSound from './PreviewSound.svelte';
-  import { ui } from './ui-state.svelte.ts';
+  import { showPlayhead, ui } from './ui-state.svelte.ts';
 
   let { app }: { app: App } = $props();
   const store = $derived(app.store);
@@ -115,6 +115,12 @@
     return () => cancelAnimationFrame(id);
   });
 
+  /** Go to the start or the end; the timeline scrolls there, even if the playhead was there. */
+  function goTo(time: number): void {
+    app.setPlayhead(time);
+    showPlayhead();
+  }
+
   function togglePlay(): void {
     if (!playing && $store.playhead >= duration) app.setPlayhead(0);
     playing = !playing && duration > 0;
@@ -166,7 +172,7 @@
           style:mask-image={out.mask}
           style:filter={out.filter}
         >
-          <PreviewLayer {frame} {playing} />
+          <PreviewLayer {frame} {playing} fit={settings.fit} />
           <canvas
             class="words"
             bind:this={mainCanvas}
@@ -187,7 +193,11 @@
             style:mask-image={into.mask}
             style:filter={into.filter}
           >
-            <PreviewLayer frame={frame.incoming.frame as typeof frame} {playing} />
+            <PreviewLayer
+              frame={frame.incoming.frame as typeof frame}
+              {playing}
+              fit={settings.fit}
+            />
             <canvas
               class="words"
               bind:this={incomingCanvas}
@@ -219,7 +229,7 @@
       class="ghost icon-only"
       aria-label="Go to the start"
       disabled={duration === 0}
-      onclick={() => app.setPlayhead(0)}><Icon name="toStart" /></button
+      onclick={() => goTo(0)}><Icon name="toStart" /></button
     >
     <button
       class="play"
@@ -231,7 +241,7 @@
       class="ghost icon-only"
       aria-label="Go to the end"
       disabled={duration === 0}
-      onclick={() => app.setPlayhead(duration)}><Icon name="toEnd" /></button
+      onclick={() => goTo(duration)}><Icon name="toEnd" /></button
     >
     <span class="tc">{formatTime($store.playhead)} <small>/ {formatTime(duration)}</small></span>
   </div>

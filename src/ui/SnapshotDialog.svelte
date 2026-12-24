@@ -128,8 +128,13 @@
     <Why tool="snapshot" title="Why extract a still?" />
 
     <div class="actions">
-      <button onclick={onclose}>Cancel</button>
-      <button class="primary" disabled={saving} onclick={save}>Add to media</button>
+      <span class="hint" role="status" aria-label="Snapshot progress"
+        >{saving ? 'Saving the picture… this can take a few seconds.' : ''}</span
+      >
+      <button disabled={saving} onclick={onclose}>Cancel</button>
+      <button class="primary" disabled={saving} onclick={save}
+        >{saving ? 'Saving…' : 'Add to media'}</button
+      >
     </div>
   </div>
 </div>

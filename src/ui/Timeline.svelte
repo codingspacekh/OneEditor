@@ -3,6 +3,7 @@
   // Text track (V4, V5): titles go on the main track; captions, subtitles and credits on their own.
   // Over the video (V20): pictures and videos laid over the main track, on a track above it.
   // Track layout as in screen 01: headers on the left, ruler and lanes on the right.
+  import { untrack } from 'svelte';
   import type { App } from '../app/app.ts';
   import {
     joinSoundWithNext,
@@ -34,7 +35,7 @@
   import { mediaName } from '../core/audio/sound-effects.ts';
   import Icon from './Icon.svelte';
   import { shortcutAllowed } from './keys.ts';
-  import { ui } from './ui-state.svelte.ts';
+  import { showPlayhead, ui } from './ui-state.svelte.ts';
 
   /** V13: how each audio track's clips look: music, voiceover, then two sound effects tracks. */
   const LANE_KIND = ['music', 'voice', 'fx', 'fx'] as const;
@@ -53,6 +54,8 @@
   const layout = $derived(layoutMain(project.timeline.main));
   /** V20: the pictures and videos over the video. */
   const overlays = $derived(project.timeline.overlay ?? []);
+  /** V20: a second row, for what is in front, only while something is on it. */
+  const overlayRows = $derived(overlays.some((o) => o.above) ? 2 : 1);
   const selectedIndex = $derived(project.timeline.main.findIndex((m) => m.id === $store.selection));
   /** A selected music or voiceover clip: Split and Join then work on it (V13). */
   const selectedSound = $derived(
@@ -82,13 +85,30 @@
     return asset ? fileNameOf(asset.path) : 'Missing file';
   }
 
+  let scroller: HTMLDivElement | undefined = $state();
+  /** The ruler is being dragged: the timeline stays still under the pointer. */
+  let seeking = false;
+  const playhead = $derived($store.playhead);
+  /** The playhead moved out of sight (Go to the start, playing on, a time typed): scroll to it. */
+  $effect(() => {
+    void ui.playheadAsked;
+    const time = playhead;
+    if (!scroller?.clientWidth || seeking) return;
+    const x = time * untrack(() => pxPerSecond);
+    if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth)
+      scroller.scrollLeft = Math.max(0, x - 40);
+  });
+
   /** Click or drag on the ruler to move the playhead. */
   function seek(event: MouseEvent): void {
     const ruler = event.currentTarget as HTMLElement;
     const at = (e: MouseEvent) =>
       app.setPlayhead(Math.max(0, (e.clientX - ruler.getBoundingClientRect().left) / pxPerSecond));
+    seeking = true;
     at(event);
     const stop = () => {
+      seeking = false;
+      showPlayhead();
       window.removeEventListener('mousemove', at);
       window.removeEventListener('mouseup', stop);
     };
@@ -335,11 +355,11 @@
   <div class="body">
     <div class="heads">
       <div class="corner">{pxPerSecond} px = 1 s</div>
-      <div class="th overlay">
+      <div class="th overlay" style:--rows={overlayRows}>
         <span class="dot"></span>
         <div>
           <div class="tn">Over the video</div>
-          <div class="ts">Logo · picture-in-picture</div>
+          <div class="ts" title="A logo, or a picture-in-picture">Logo · PiP</div>
         </div>
       </div>
       <div class="th video">
@@ -381,7 +401,7 @@
       {/each}
     </div>
 
-    <div class="scroller">
+    <div class="scroller" bind:this={scroller}>
       <div class="content" style:width="{contentSeconds * pxPerSecond}px">
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="ruler" onmousedown={seek}>
@@ -390,7 +410,11 @@
           {/each}
         </div>
 
-        <div class="lane track overlay-lane" aria-label="Over the video track">
+        <div
+          class="lane track overlay-lane"
+          aria-label="Over the video track"
+          style:--rows={overlayRows}
+        >
           {#each overlays as item (item.id)}
             {@const timed = timedOverlay(item)}
             {@const look = overlayLook(item)}
@@ -401,6 +425,7 @@
               class:moving={moving?.id === item.id}
               style:left="{(moving?.id === item.id ? moving.start : item.start) * pxPerSecond}px"
               style:width="{timed.duration * pxPerSecond}px"
+              style:--row={overlayRows === 2 && !item.above ? 1 : 0}
               onmousedown={(e) => startMove(e, timed, moveOverlayItem)}
               onclick={() => app.select(item.id)}
             >
@@ -643,10 +668,14 @@
   .video-lane {
     height: 76px;
   }
-  /* V20: one row of pictures and videos over the video. */
+  /* V20: a row of pictures and videos over the video; two when two show at once, front on top. */
   .th.overlay,
   .overlay-lane {
-    height: 34px;
+    height: calc(34px * var(--rows));
+  }
+  .th.overlay .tn,
+  .th.overlay .ts {
+    white-space: nowrap;
   }
   .th.overlay .dot {
     background: var(--c-image);
@@ -656,10 +685,13 @@
     line-height: 1.15;
   }
   .clip.over {
-    top: 4px;
-    bottom: 4px;
+    top: calc(34px * var(--row) + 4px);
+    bottom: auto;
+    height: 26px;
     flex-direction: row;
     align-items: center;
+    /* Its name at its start, as the main track's: in the middle of a long one it was off screen. */
+    justify-content: flex-start;
     gap: 4px;
     padding: 0 8px 0 0;
     font-weight: 600;

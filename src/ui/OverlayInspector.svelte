@@ -11,10 +11,11 @@
     setOverlayPlacement,
     setOverlaySound,
     showOverlayForWholeVideo,
+    swapOverlay,
     trimOverlay,
   } from '../app/overlay-commands.ts';
   import { toMediaUrl } from '../core/media-url.ts';
-  import { overlayDuration } from '../core/model/overlay.ts';
+  import { overlappingOverlays, overlayDuration } from '../core/model/overlay.ts';
   import { mainTrackDuration } from '../core/model/timeline.ts';
   import type { OverlayItem, TextPosition } from '../core/model/types.ts';
   import { fileNameOf } from '../core/project/relocate.ts';
@@ -45,6 +46,12 @@
   const thumb = $derived.by(() => {
     const path = item.type === 'image' ? asset?.path : $store.assets[item.assetId]?.thumbPath;
     return path ? toMediaUrl(path) : null;
+  });
+  /** Another that shows at the same time, by its file's name: which of the two is in front. */
+  const other = $derived.by(() => {
+    const [first] = overlappingOverlays(project.timeline.overlay ?? [], item.id);
+    const file = first && project.media.find((m) => m.id === first.assetId);
+    return file ? fileNameOf(file.path) : null;
   });
   let actionError: string | null = $state(null);
 </script>
@@ -152,6 +159,17 @@
       </div>
     </div>
   </div>
+  {#if other}
+    <div class="prop-buttons">
+      <button
+        title={item.above
+          ? `Show ${other} on top of this where they cover each other`
+          : `Show this on top of ${other} where they cover each other`}
+        onclick={() => (actionError = app.edit(swapOverlay(item.id, !item.above)))}
+        >{item.above ? 'Put behind' : 'Bring in front of'} {other}</button
+      >
+    </div>
+  {/if}
   <p class="hint">It keeps its shape. The margin is the gap to the edges it is placed against.</p>
 </section>
 
@@ -260,6 +278,10 @@
     border: 1px solid var(--line-strong);
     border-radius: 3px;
     padding: 0 4px;
+  }
+  /* One under the other: "Show for the whole video" is too long for half a narrow panel. */
+  .prop-buttons {
+    --n: 1;
   }
   .prop-buttons button {
     font-size: 12px;

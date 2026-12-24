@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { EditError } from '../../../../src/core/model/errors.ts';
 import { createMediaAsset } from '../../../../src/core/model/factory.ts';
 import {
-  assertFitsOverlayTrack,
+  backToFront,
   createOverlayItem,
+  fitOverlay,
+  overlappingOverlays,
   overlayDuration,
+  swapOverlayOrder,
   trimOverlayVideo,
   validateOverlay,
 } from '../../../../src/core/model/overlay.ts';
@@ -56,16 +59,46 @@ describe('V20 the overlay track', () => {
     expect(() => createOverlayItem(music, 0)).toThrow(EditError);
   });
 
-  it('V20: items on the overlay track may touch but not overlap (a clear message)', () => {
+  it('V20: two may show at once: the second goes on the track in front (a logo and picture-in-picture)', () => {
     const a = createOverlayItem(logo, 0, { id: 'a', duration: 5 });
     const touching = createOverlayItem(clip2, 5, { id: 'b' });
+    expect(fitOverlay([a], touching)).toBe(touching);
     const over = createOverlayItem(clip2, 4.99, { id: 'c' });
-    expect(() => assertFitsOverlayTrack([a], touching)).not.toThrow();
-    expect(() => assertFitsOverlayTrack([a], over)).toThrow(
-      /overlaps another picture or video over the video/i,
-    );
-    // Moving an item over its own old place is fine.
-    expect(() => assertFitsOverlayTrack([a], { ...a, start: 1 })).not.toThrow();
+    expect(fitOverlay([a], over)).toEqual({ ...over, above: true });
+    // The one in front is there already: the new one goes behind it.
+    expect(fitOverlay([{ ...a, above: true }], over)).toBe(over);
+    // Moving an item over its own old place is fine; it stays on its track.
+    const moved = { ...a, above: true as const, start: 1 };
+    expect(fitOverlay([{ ...a, above: true }], moved)).toBe(moved);
+  });
+
+  it('V20: a third at the same time is refused with a clear message', () => {
+    const a = createOverlayItem(logo, 0, { id: 'a', duration: 5 });
+    const b = { ...createOverlayItem(clip2, 2, { id: 'b' }), above: true as const };
+    const c = createOverlayItem(logo, 3, { id: 'c', duration: 1 });
+    expect(() => fitOverlay([a, b], c)).toThrow(/two pictures or videos are already over/i);
+  });
+
+  it('V20: drawn back to front: the track in front last', () => {
+    const a = { ...createOverlayItem(logo, 0, { id: 'a', duration: 5 }), above: true as const };
+    const b = createOverlayItem(clip2, 2, { id: 'b' });
+    expect(backToFront([a, b]).map((o) => o.id)).toEqual(['b', 'a']);
+  });
+
+  it('V20: changing which is in front takes along what overlaps it, so it always fits', () => {
+    const a = createOverlayItem(logo, 0, { id: 'a', duration: 5 });
+    const b = { ...createOverlayItem(clip2, 4, { id: 'b' }), above: true as const };
+    const c = createOverlayItem(logo, 10, { id: 'c', duration: 5 });
+    const alone = createOverlayItem(logo, 20, { id: 'd', duration: 5 });
+    const swapped = swapOverlayOrder([a, b, c, alone], 'a');
+    expect(swapped.map((o) => [o.id, o.above ?? false])).toEqual([
+      ['a', true],
+      ['b', false],
+      ['c', true],
+      ['d', false],
+    ]);
+    expect(swapped[1]).not.toHaveProperty('above');
+    expect(overlappingOverlays([a, b, c, alone], 'b').map((o) => o.id)).toEqual(['a', 'c']);
   });
 
   it('V20: trims a video over the video like a clip, typed to 0.01 s (N8)', () => {

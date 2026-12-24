@@ -120,6 +120,16 @@ describe('V20 pictures and videos over the video in the exported file', () => {
     expect(isBlack(after(a.x + 10, a.y + 10))).toBe(true);
   });
 
+  it('V20: two at once in the same place: the one in front covers the other', async () => {
+    const back = { ...logoItem(), id: 'back', position: 'centre' as const };
+    const front = { ...pipItem(), start: 1, position: 'centre' as const, widthPercent: 10 };
+    const middle = async (items: OverlayItem[], name: string) =>
+      (await frame(await render(items, name), 2))(960, 540);
+    // In front whatever the order they were added in.
+    expect(isBlue(await middle([{ ...front, above: true }, back], 'overlay-front.mp4'))).toBe(true);
+    expect(isRed(await middle([front, { ...back, above: true }], 'overlay-back.mp4'))).toBe(true);
+  });
+
   it('V20: half see-through: the picture is half as bright over black', async () => {
     const file = await render([{ ...logoItem(), opacity: 0.5 }], 'overlay-v20-half.mp4');
     const a = overlayBox(HD, { width: 400, height: 200 }, logoItem());

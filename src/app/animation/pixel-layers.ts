@@ -227,11 +227,11 @@ export function pixelLayerActions(
 
     /**
      * GB2: a layer mask on a pixel layer: from the selection when there is one (selected parts
-     * shown), else showing everything.
+     * shown), else showing everything: that one is there to be painted on, so painting goes on it.
      */
     addLayerMask(id: Id): void {
-      const selection = store.get().pixelSelection;
-      run(
+      const { pixelSelection: selection, layerId } = store.get();
+      const added = run(
         command('Add layer mask', (doc) =>
           addLayerMask(
             doc,
@@ -240,6 +240,12 @@ export function pixelLayerActions(
           ),
         ),
       );
+      if (added && !selection && id === layerId) patch({ editingMask: true });
+    },
+
+    /** GB2: paint on the current layer's mask (if it has one), or on its picture again. */
+    editLayerMask(on: boolean): void {
+      patch({ editingMask: on && ctx.currentLayer()?.pixels?.mask !== undefined });
     },
 
     /** GB2: the layer mask applied (what it hid made transparent) or thrown away. */

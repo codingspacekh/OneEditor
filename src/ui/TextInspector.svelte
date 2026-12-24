@@ -16,6 +16,7 @@
   import ColourPicker from './ColourPicker.svelte';
   import FontPicker from './FontPicker.svelte';
   import LookPicker from './LookPicker.svelte';
+  import NumberField from './NumberField.svelte';
   import TimeField from './TimeField.svelte';
   import Why from './Why.svelte';
 
@@ -185,6 +186,21 @@
       </div>
     </div>
   </div>
+  {#if !(credits && credits.scroll !== false)}
+    <div class="prop-row">
+      <NumberField
+        label="Move down"
+        value={item.style.down ?? 0}
+        unit="%"
+        example="12"
+        commit={(down) => app.edit(setTextStyle(item.id, { down }))}
+      />
+    </div>
+    <p class="hint">
+      From its place, in % of the screen’s height: about 12 puts a subtitle under a title in the
+      centre. A minus moves it up.
+    </p>
+  {/if}
 </section>
 
 <section>

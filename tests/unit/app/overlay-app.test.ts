@@ -50,14 +50,16 @@ describe('V20 over the video from the media bin', () => {
     ]);
   });
 
-  it('V20: one that would overlap another is refused with a clear message', async () => {
+  it('V20: a logo and a picture-in-picture show together; a third is refused with a clear message', async () => {
     const { app, importFiles } = testApp(media);
-    await importFiles('/m/Logo.png', '/m/photo.jpg');
+    await importFiles('/m/Logo.png', '/m/photo.jpg', '/m/clip.mp4');
     app.addOverTheVideo(idOf(app, '/m/Logo.png'));
     app.setPlayhead(1);
+    app.addOverTheVideo(idOf(app, '/m/clip.mp4'));
+    expect(overlay(app)).toHaveLength(2);
     app.addOverTheVideo(idOf(app, '/m/photo.jpg'));
-    expect(overlay(app)).toHaveLength(1);
-    expect(app.store.get().message?.text).toMatch(/overlaps another picture or video/i);
+    expect(overlay(app)).toHaveLength(2);
+    expect(app.store.get().message?.text).toMatch(/two pictures or videos are already over/i);
   });
 
   it('P2: Package project copies the files used over the video', async () => {
@@ -147,6 +149,12 @@ describe('V20 the preview shows pictures and videos over the video', () => {
     ]);
     expect(overlaysAt(state([picture]), 1.99)).toEqual([]);
     expect(overlaysAt(state([picture]), 7)).toEqual([]);
+  });
+
+  it('V20: two at once are drawn back to front, as in the export', () => {
+    const front = { ...picture, id: 'front', above: true as const };
+    const ids = overlaysAt(state([front, picture]), 3).map((l) => l.itemId);
+    expect(ids).toEqual(['o', 'front']);
   });
 
   it('V20: see-through and fading as in the export', () => {

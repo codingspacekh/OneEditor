@@ -48,6 +48,7 @@
   import PixelTransformSection from '../graphics/PixelTransformSection.svelte';
   import { graphicOf } from '../../core/graphics/document.ts';
   import { DECIMALS, fromPx, toPx, UNIT_NAMES } from '../../core/graphics/units.ts';
+  import { fitWhenLoaded } from './fit-text.ts';
   import { textBox } from './measure.ts';
   import NumField from './NumField.svelte';
   import CameraSection from './CameraSection.svelte';
@@ -233,7 +234,9 @@
     if (change.text !== undefined && !('kerning' in change) && first.kerning)
       change = { ...change, kerning: kerningAfterEdit(first.text, change.text, first.kerning) };
     const next = { ...first, ...change } as TextObject;
-    return set({ ...change, ...textBox(next) } as Partial<AnimObject>);
+    const problem = set({ ...change, ...textBox(next) } as Partial<AnimObject>);
+    if (!problem) void fitWhenLoaded(anim, $store.selection);
+    return problem;
   };
   /** GT1 (M20): where the cursor is in the words box, for the text it is in (kerning). */
   let caret = $state<{ id: string; at: number } | null>(null);

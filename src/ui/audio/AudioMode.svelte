@@ -117,6 +117,13 @@
     }}
     initial={{ length: sel.end > sel.start ? Math.round((sel.end - sel.start) * 100) / 100 : 1 }}
     {appliesTo}
+    scope={sel.end > sel.start
+      ? `Replaces ${appliesTo}`
+      : `Inserts at ${appliesTo.replace(' at', ',')}`}
+    note={() =>
+      sel.end > sel.start
+        ? 'The sound selected there is taken out and silence takes its place. To add silence and keep the sound, click once to put the cursor there instead of selecting.'
+        : 'The sound after the cursor moves later to make room: nothing is lost.'}
     apply={(p) => audio.insertSilence(p.length!)}
     onclose={() => (audioUi.dialog = null)}
   />

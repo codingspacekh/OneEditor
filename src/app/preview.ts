@@ -19,7 +19,7 @@ import { turnStyle, type TurnStyle } from '../core/effects/turn.ts';
 import { textImageSize, type TextImageMode } from '../core/text/draw.ts';
 import { layoutText, type Measure } from '../core/text/layout.ts';
 import { motionWindow, revealEdge, textMotion } from '../core/text/motion.ts';
-import { overlayDuration } from '../core/model/overlay.ts';
+import { backToFront, overlayDuration } from '../core/model/overlay.ts';
 import { overlayBox } from '../core/render/overlay.ts';
 import type { AppState } from './app.ts';
 
@@ -256,7 +256,7 @@ export function overlaysAt(state: AppState, time: Seconds): OverlayLayer[] {
   const frame = { width: project.settings.width, height: project.settings.height };
   if (time >= mainTrackDuration(project.timeline.main)) return [];
   const pc = (n: number, of: number) => `${Number(((n / of) * 100).toFixed(4))}%`;
-  return (project.timeline.overlay ?? []).flatMap((item): OverlayLayer[] => {
+  return backToFront(project.timeline.overlay ?? []).flatMap((item): OverlayLayer[] => {
     const length = overlayDuration(item);
     const offset = time - item.start;
     if (offset < 0 || offset >= length) return [];

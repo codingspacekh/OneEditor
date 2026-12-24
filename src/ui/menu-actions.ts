@@ -153,6 +153,10 @@ export function menuActions(app: App): Record<MenuAction, () => unknown> {
     pixelGrid: () => {
       animUi.pixelGrid = !animUi.pixelGrid;
     },
+    /** AN2: View ▸ Rulers, Grid and Snap in Animation and Graphics mode. */
+    rulers: () => (inDrawing() ? drawing().toggleRulers() : undefined),
+    grid: () => (inDrawing() ? drawing().toggleGrid() : undefined),
+    snap: () => (inDrawing() ? drawing().toggleSnap() : undefined),
     /** GV7 (M19): View ▸ Outline in Animation and Graphics mode. */
     outline: () => (inDrawing() ? drawing().toggleOutline() : undefined),
     newAnimation: () => {

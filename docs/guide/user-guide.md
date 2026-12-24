@@ -89,7 +89,8 @@ In the **Text** tab:
 - **Ready-made looks** (Neon, Gold, Fire, Comic, Highlighter…) change the colours and effects in one
   click. **Readability and effects** has a shadow, an outline, a box, glow, gradient and 3D, and a
   second colour. The note under it says whether the words are easy to read.
-- **Position**: the 3 × 3 grid (for example top right), and left / centre / right lines.
+- **Position**: the 3 × 3 grid (for example top right), and left / centre / right lines. **Move
+  down** moves the words from that place: about 12 % puts a subtitle under a title in the centre.
 - **Effects**: fade in and out, an **Entrance** (fly in, rise, drop and bounce, zoom, pop, slam
   down and shake, type on, spin in, whip in) and an **Exit** (fly out, sink, zoom away, pop out,
   spin away, whip off).
@@ -121,6 +122,13 @@ Move the playhead to the frame you want and click **Snapshot**. Step frame by fr
 frame** / **Next frame**, type a **File name** (for example `Bali1`), choose the picture format,
 and choose whether to hide the text and put the still on the timeline.
 
+### A logo or a picture-in-picture
+
+In the media bin, **Put … over the video at the playhead** shows a picture or a video on top of the
+main video. Set its size, place, opacity and fades in the inspector. Two can show at the same time,
+for example a logo in one corner while a small video plays in another: they sit on two rows above
+the video, the top row in front. **Put behind** and **Bring in front of** change which is on top.
+
 ### 8. Export
 
 **Export** opens the export window:
@@ -151,7 +159,11 @@ Audio mode edits sound on **tracks**, like Audacity.
 - With the **Selection tool** (the I-beam), drag across the sound to select part of it. Then use
   **Cut**, **Copy**, **Paste**, **Trim to selection**, **Insert silence** or an effect on just that
   part. You can also type the **Selection start** and **Selection end** at the bottom.
-- Each track has **Mute**, **Solo**, **Gain** (louder or quieter) and **Pan** (left / right).
+- **Insert silence** with a part selected takes that part out and puts silence in its place. With only
+  the cursor (click once), it adds the silence there and the sound after it moves later. The window
+  says which it will do.
+- Each track has **Mute**, **Solo**, **Gain** (louder or quieter) and **Pan** (left / right). Drag a
+  slider, or type the exact number in the box beside it (pan: −100 is all left, 100 all right).
 - **Tracks** menu: move tracks up and down, align them end to end or to the cursor, **Mix stereo down
   to mono**, **Mix and render** several tracks into one, remove tracks.
 
@@ -161,6 +173,9 @@ Select the sound (a clip, part of it, or everything with <kbd>Ctrl</kbd>/<kbd>�
 then choose from the **Effect** menu: Amplify, Normalise, Compressor, Fade in, Fade out, Change
 speed, Change pitch, Echo, Delay, Reverb, Graphic EQ, High-pass filter, Low-pass filter, Noise
 reduction. Most open a window with settings and a **Preview** button.
+
+**Echo**, **Delay** and **Reverb** sound on after the words. To hear the last echoes, tick the box that
+makes the sound longer, or put silence after the words first and select both.
 
 **Noise reduction** has two steps, as in Audacity: first select a part with **only** the
 background noise and click **Get noise profile**; then select the sound to clean and open Noise
@@ -191,7 +206,8 @@ and height** in pixels (or an aspect ratio preset: 4:3, 16:9, 16:10, 2.35:1), it
 top-left corner.
 
 The tool strip beside the stage has **Rulers** (drag a guide out of a ruler), **Grid** and
-**Snap** (to the grid, guides and other objects; hold <kbd>Alt</kbd> to move freely).
+**Snap** (to the grid, guides and other objects; hold <kbd>Alt</kbd> to move freely), and a box for
+the **Grid spacing**. Rulers, Grid and Snap are in the **View** menu too.
 
 ### 2. Draw and place objects
 
@@ -203,7 +219,7 @@ The tool strip beside the stage has **Rulers** (drag a guide out of a ruler), **
 | Add a picture | **Picture**, click the stage, choose a PNG, JPG, GIF, BMP or SVG. **Trace bitmap…** turns it into vector shapes. |
 | Add a button | **Button** (Pause, Continue, Restart or Go to frame) for the web page. |
 | Set exact numbers | The **Properties** panel: X, Y, W, H, rotation, opacity, fill (solid or gradient) and outline. |
-| Make one object of several | Select them, **Group** (<kbd>Ctrl</kbd>+<kbd>G</kbd>); **Ungroup** (<kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>G</kbd>). |
+| Make one object of several | Select them, **Group** (<kbd>Ctrl</kbd>+<kbd>G</kbd>); **Ungroup** (<kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>G</kbd>) leaves the parts selected. |
 
 ### Ready-made pictures: the Library
 
@@ -284,6 +300,10 @@ or, in the colour box, as **RGB**, **HSL** or **CMYK** numbers (a paper's "RGB 1
 lines up the selected objects' edges or centres (one object: with the canvas), and **Distribute**
 spaces three or more evenly. Group, flip, skew, turn about a point, combine shapes (Union, Cut
 out, Intersect), trace a picture and the Library work as in Animation mode.
+
+To hide part of a photo without deleting it, click its layer and **Add mask** in **Layers**, then
+paint with the **Paintbrush**: black hides, white shows again. **Paint on mask** switches between
+painting on the mask and on the photo.
 
 ### 3. Export
 

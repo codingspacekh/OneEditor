@@ -54,6 +54,54 @@ slowly, or not at all. The maintainer chose to build the small ones first; items
 
 Sound in animations (item 4) is also named by syllabus 20.1 ("secondary components: sound"); it was built with items 19–25 on 2026-11-06 (README AN28). Only item 8 (text drawn as shapes) is left of the feature list.
 
+## Found while writing the lesson guides (2026-12-23) — fixed the same day
+
+Found by following the lesson guides click by click in the real app (1.6.1): 26–29 with "Graphics in
+OneEditor", 30–38 with "Sound and video in OneEditor". All are fixed after 1.6.1 (not in a release
+yet); since the guides' Parts 5 and 6 (2026-12-23) their text describes the fixed app.
+
+| # | What | How it shows | Size | State |
+|---|---|---|---|---|
+| 26 | **A text box measured before its font has loaded** (Graphics and Animation) | The first use of a font: `textBox` in `src/ui/animation/measure.ts` measures with the fallback font and never measures again, so the box is too narrow and *Align* puts the words off centre (Poppins Bold: W 348.50 after choosing it and still 3 s later; 417.91 once the size is typed again). Workaround in the guide: type Size last | Small | ✅ Done: measured again when the font has loaded, in the same undo step (`fit-text.ts`) |
+| 27 | **Step and repeat: the "Why use this?" box covers *Make copies*** | It opens when Tab reaches it, over the button the student wants next | Small | ✅ Done: it opens on hover, click, Enter or Space, no longer when Tab passes over it |
+| 28 | **Grid spacing cannot be changed** | The grid can only be shown or hidden | Small | ✅ Done: *Grid spacing* in View options, 2–1000 px, in the image's units in Graphics |
+| 29 | **Rulers, grid and snap are not in the View menu** | They are only in the tool strip's View options button | Small | ✅ Done: View ▸ Rulers, Grid, Snap |
+| 30 | **Snapshot late in a video is very slow** | At 28 s it took more than 60 s, at 5 s about 4–5 s. `src/core/render/compile.ts` (the `frameAt` branch, `-map [snap] -update 1 -an`): FFmpeg repeats the frame for all the time before it. With `-fps_mode passthrough` before `-update` the same command took 2.8 s and gave the right picture (tried outside the app). The dialog also shows no progress | Small | ✅ Done: `-fps_mode passthrough`; a snapshot near 58 s takes seconds; the box says *Saving the picture…* |
+| 31 | **A vertical project exports small by default** | A 1080 × 1920 project opens the Export box at 608 × 1080: the *Internet / YouTube* preset limits the height to 1080 (`presetSettings` in `src/core/render/formats.ts`). Limit the shorter side instead; *Blu-ray* and the *Mobile* presets also assume a wide picture | Small | ✅ Done: the shorter side is limited to 1080 (YouTube, Blu-ray), the longer to 960 / 640 (Mobile); the sizes offered too |
+| 32 | **Audio: Echo and Reverb stop dead at a clip's end** | Effects work clip by clip, and *Insert silence* makes the silence a clip of its own, so the echo never sounds in it (measured: true silence). Workaround in the guide: *Mix and render* first. *Delay…* has "Make the sound longer for the last echoes"; *Echo…* has no such choice | Medium | ✅ Done: clips that touch are one sound to Echo, Delay and Reverb; Echo has *Make the sound longer*; the note says when echoes are cut off |
+| 33 | **Audio: Insert silence replaces a selection without saying so** | With a range selected, the words in it are lost; with a cursor, time is inserted. The box only says "Applies to 6.80 – 8.25 s". Say *Replaces* or *Inserts* in the box | Small | ✅ Done: *Replaces …* or *Inserts at the cursor …*, with what happens to the sound |
+| 34 | **Video: only one thing at a time over the video** | A logo cannot stay in the corner while a picture-in-picture plays (`src/core/model/overlay.ts` refuses the overlap). A second overlay track would do | Medium | ✅ Done: two at once, on two rows, with *Put behind* / *Bring in front of* |
+| 35 | **Video: the *Over the video* track heading is cut off** | "Logo · picture-in-picture" wraps to three lines in a one-line row, at 1100 and at 1440 px wide | Small | ✅ Done: "Logo · PiP", on one line |
+| 36 | **Export audio: the bit-rate buttons wrap** | "128 / kbps" on two lines, touching the frame; *M4A (MP4a)* and *OGG (Vorbis)* too | Small | ✅ Done: numbers under *Bit rate (kbps)*, format names on one line |
+| 37 | **Export video: the codec line names sound when there is none** | After *Remove sound* it still says "AAC sound · 6221 + 192 kbit/s"; the size estimate itself is right | Small | ✅ Done: the codec and bit rate of the picture only |
+| 38 | **Small ones** | The button *Show for the whole video* is cut off at 1100 px; pan (L – R) has a slider but no box for an exact number; a subtitle "below the title" needs empty lines typed first | Small | ✅ Done: the button has the full width; boxes for pan and gain; *Move down* (%) under a text's Position |
+
+## Found while writing the guides' Parts 5 and 6 (2026-12-23) — fixed 2026-12-24
+
+| # | What | How it shows | Size | State |
+|---|---|---|---|---|
+| 39 | **A layer mask cannot be painted on** (Graphics) | *Add mask* says "Paint on it to hide parts", and `painting.ts`, `pixel-ops.ts`, `retouch.ts` and `AdjustmentDialog.svelte` all handle a mask, but nothing in `src` ever sets `editingMask` to true (only the tests do): the Layers panel needs a control for it. *Layer Mask from Selection* works, and is what the guide teaches | Small | ✅ Done: *Paint on mask* in the Layers panel, on at once for a new empty mask; off again for another layer or when the mask goes |
+| 40 | **Video: the preview shows black bars with *Crop to fill*** (and *Stretch*) | The export is right, the preview is not: `object-fit: contain` in `src/ui/PreviewLayer.svelte` whatever `settings.fit` is. The guide warns students | Small | ✅ Done: the preview crops or stretches as the export does |
+| 41 | **Video: *Go to the start* leaves the timeline scrolled** | With the timeline zoomed in and scrolled right, the playhead goes to 0 out of sight | Small | ✅ Done: the timeline follows the playhead when it goes out of sight; Audio's *Skip to start* too |
+| 42 | **Graphics: Ungroup selects nothing** | The parts must be selected again one by one to recolour them; other programs leave them selected | Small | ✅ Done: the parts stay selected (Animation too) |
+| 43 | **Ctrl shortcuts do nothing after a button or a box** (Graphics, Animation) | After a click on *Ungroup*, or a colour typed, *Ctrl + G* and *Ctrl + D* were ignored until the canvas was clicked | Small | ✅ Done: they work after a button; in a one-line box Group and Ungroup do too, the value put in first (*Ctrl + D* stays the box’s own) |
+
+## Found while writing the guides' Parts 7 and 8 (2026-12-24) — open
+
+From the professional editing examples (rough cut, B-roll, subtitles, reels, speed ramps, colour,
+client films). Nothing stopped an example from being finished; the first two cost the most time.
+
+| # | What | How it shows | Size | State |
+|---|---|---|---|---|
+| 44 | **Video: captions cannot be copied, and a new one forgets the last style** | A 13-second reel has 15 captions; font, size, colour, place, look and entrance are set 15 times. *Duplicate*, and a new caption or subtitle that starts with the style of the last one of its kind, would do | Medium | Open |
+| 45 | **Video: no subtitle files** | Subtitles cannot be loaded from or saved to SRT or VTT, so they are typed one by one, and a finished film cannot give YouTube its subtitles as a file | Medium | Open |
+| 46 | **Video: *Lower under voiceover* only hears the Voiceover track** | When the speaker is in the video clip (an interview), the music is not lowered; it has to be done with *Volume changes*, or the sound separated first (`duckFilter` in `src/core/render/compile.ts` gets only track 1) | Small | Open |
+| 47 | **Video: a caption can only be moved down, not across** | It cannot be put beside a logo inside a name bar; the name has to be drawn in Graphics (the text style has `down` but nothing for left and right) | Small | Open |
+| 48 | **Video: a voiceover is added as music** | There is *Add music* but no *Add voiceover*: the sound goes to the Music track and is moved with *Track* afterwards | Small | Open |
+| 49 | **Video: a clip over the video stands still** | A picture-in-picture or a logo has fades but no movement: no slide in, no grow | Medium | Open |
+| 50 | **Video: no white balance** | *Colour correction* has brightness, contrast and saturation. A shot that is too blue or too yellow cannot be repaired; *Warmth* and *Tint* would do | Small | Open |
+| 51 | **Video: speed changes in steps** | A speed ramp is made of split pieces; a smooth change inside one clip is not possible | Medium | Open |
+
 ## Not recommended for now
 
 - **3D, SWF, a browser version**: outside the syllabus, or already ruled out in the README (§2, §7, §11.4).

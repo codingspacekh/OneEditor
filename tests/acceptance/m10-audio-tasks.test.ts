@@ -199,7 +199,7 @@ describe('Book B Task 11o: echo, 0.5 s delay and 0.8 decay, between 10 and 20 se
     const s = session();
     await s.open(BEEPS);
     s.audio.select({ start: 10, end: 20 });
-    expect(s.audio.applyEffect('audio.echo', { delay: 0.5, decay: 0.8 })).toBeNull();
+    expect(s.audio.applyEffect('audio.echo', { delay: 0.5, decay: 0.8, longer: 0 })).toBeNull();
     const file = await s.exportAs('Task_11o.mp3', { channels: 1 });
 
     expect((await engine.probe(file)).duration!).toBeCloseTo(30, 1); // the length stays the same
@@ -218,7 +218,7 @@ describe('Book A 11.23: echo on the voiceover intro, 0.5 s delay and 0.5 decay',
     const s = session();
     await s.open(BEEPS);
     s.audio.select({ start: 0, end: 6 });
-    expect(s.audio.applyEffect('audio.echo', { delay: 0.5, decay: 0.5 })).toBeNull();
+    expect(s.audio.applyEffect('audio.echo', { delay: 0.5, decay: 0.5, longer: 0 })).toBeNull();
     const [voice] = soundOf(s.doc(), 0).channels;
     near(level(voice!, 2.5) / level(voice!, 2), 0.5, 0.02);
     near(level(voice!, 3) / level(voice!, 2), 0.25, 0.02);

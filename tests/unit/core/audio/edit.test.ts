@@ -226,6 +226,54 @@ describe('effects on the selection', () => {
     expect(ch(out.tracks[0]!)).toEqual([1, 2, 5, 6]);
   });
 
+  /** An echo one sample later, half as loud: easy to follow across a clip's end. */
+  const echoed = (c: readonly Float32Array[]) =>
+    c.map((x) => x.map((v, i) => v + (x[i - 1] ?? 0) / 2));
+
+  it('an echo sounds on in the silence put after the words: touching clips are one sound', () => {
+    const out = run(doc({ channels: [Float32Array.from([8, 8])] }), (tx) => {
+      insertSilence(tx, sel(0.2, 0.2, 't0'), 0.3, ids());
+      applyToSelection(tx, sel(0, 0.5, 't0'), echoed, { joined: true });
+    });
+    expect(ch(out.tracks[0]!)).toEqual([8, 12, 4, 0, 0]);
+    // The clips stay two clips, where they were.
+    expect(out.tracks[0]!.clips.map((c) => c.offset).sort()).toEqual([0, 0.2]);
+  });
+
+  it('a longer echo is added after the last of the touching clips; later clips move', () => {
+    const out = run(doc({ channels: [Float32Array.from([8, 8, 2, 2])] }), (tx) => {
+      splitAt(tx, ['t0'], 0.1, ids());
+      splitAt(tx, ['t0'], 0.2, () => 'later');
+      applyToSelection(
+        tx,
+        sel(0, 0.2, 't0'),
+        (c) => echoed(c.map((x) => Float32Array.from([...x, 0]))),
+        {
+          joined: true,
+        },
+      );
+    });
+    expect(ch(out.tracks[0]!)).toEqual([8, 12, 4, 2, 2]);
+  });
+
+  it('clips with a gap between them are still done one by one, even when joined', () => {
+    const lengths: number[] = [];
+    run(doc({ channels: [ramp(6)] }), (tx) => {
+      splitAt(tx, ['t0'], 0.3, () => 'b');
+      moveClip(tx, 'b', 0.8);
+      applyToSelection(
+        tx,
+        sel(0, 2, 't0'),
+        (c) => {
+          lengths.push(c[0]!.length);
+          return c;
+        },
+        { joined: true },
+      );
+    });
+    expect(lengths).toEqual([3, 3]);
+  });
+
   it('refuse a selection with no sound in it', () => {
     expect(() =>
       run(doc({ channels: [ramp(6)] }), (tx) =>

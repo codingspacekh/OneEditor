@@ -137,7 +137,7 @@ describe('T5 every editing tool links to why it is used', () => {
     vi.restoreAllMocks();
   });
 
-  it('N17 "Why use this?" is a tooltip above everything: shown on hover or focus, pinned by a click', async () => {
+  it('N17 "Why use this?" is a tooltip above everything: shown on hover, pinned by a click', async () => {
     const t = await videoClip();
     t.app.select(t.app.store.get().history.present.timeline.main[0]!.id);
     render(Inspector, { props: { app: t.app } });
@@ -151,10 +151,10 @@ describe('T5 every editing tool links to why it is used', () => {
     expect(link.getAttribute('aria-expanded')).toBe('true');
     await fireEvent.pointerLeave(link);
     await vi.waitFor(() => expect(tip.hidden).toBe(true));
+    // Tab passing over it does not open it: it would cover the button wanted next (Make copies
+    // in Step and repeat). Enter or Space opens it, as a click does.
     await fireEvent.focus(link);
-    expect(tip.hidden).toBe(false);
-    await fireEvent.blur(link);
-    await vi.waitFor(() => expect(tip.hidden).toBe(true));
+    expect(tip.hidden).toBe(true);
     // A click pins it: leaving does not hide it; Escape does.
     await fireEvent.click(link);
     await fireEvent.pointerLeave(link);

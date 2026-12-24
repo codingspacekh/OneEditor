@@ -126,6 +126,8 @@ export interface TextStyle {
   italic: boolean;
   align: 'left' | 'centre' | 'right';
   position: TextPosition;
+  /** Moved down from `position`, in % of the frame's height (minus: up). */
+  down?: number;
   /** Readability (V6). */
   shadow?: boolean;
   outline?: boolean;
@@ -257,6 +259,8 @@ interface OverlayBase extends OverlayPlacement {
   assetId: Id;
   /** When it appears (timeline time). */
   start: Seconds;
+  /** On the second track, in front of what shows at the same time. Absent: on the first. */
+  above?: boolean;
   /** 1 = solid, 0.5 = half see-through. */
   opacity: number;
   /** Absent: no fade. */

@@ -180,6 +180,8 @@ export function validateTextStyle(style: TextStyle): void {
   if (!(style.size >= 8 && style.size <= 300))
     throw new EditError('Text size must be between 8 and 300.');
   if (!/^#[0-9a-f]{6}$/i.test(style.colour)) throw new EditError('Choose a text colour.');
+  if (style.down !== undefined && !(Math.abs(style.down) <= 100))
+    throw new EditError('Move down must be between −100 and 100 % of the screen’s height.');
   for (const c of [style.accent, style.outlineColour, style.boxColour])
     if (c !== undefined && !/^#[0-9a-f]{6}$/i.test(c))
       throw new EditError('Choose a colour from the colour box.');

@@ -2,6 +2,7 @@
 import {
   delay as repeat,
   echo as feedback,
+  echoTail,
   echoTimes,
   type DelayType,
 } from '../../audio/dsp/echo.ts';
@@ -21,14 +22,25 @@ export const echo: AudioEffectDef = {
   id: 'audio.echo',
   label: 'Echo…',
   group: 'Space',
+  rings: true,
   syllabus: '11.2 delay / echo',
   why: 'An echo repeats the sound after a short delay, and each repeat is quieter by the decay factor (it loses decibels each time). It makes a sound more distinctive or suggests a large space, as sound bouncing back off walls.',
   params: {
     delay: { label: 'Delay time', unit: 's', min: 0.01, max: 10, step: 0.01, default: 1 },
     decay: { label: 'Decay factor', min: 0, max: 1, step: 0.01, default: 0.5 },
+    longer: {
+      label: 'Make the sound longer for the last echoes',
+      min: 0,
+      max: 1,
+      step: 1,
+      default: 0,
+      toggle: true,
+    },
   },
   note(channels, rate, params) {
-    const length = (channels[0]?.length ?? 0) / rate;
+    const before = (channels[0]?.length ?? 0) / rate;
+    const out = echo.process(channels, rate, params);
+    const length = (out[0]?.length ?? 0) / rate;
     const heard = [1, 2, 3]
       .filter((k) => k * params.delay! < length)
       .map((k) => `${(k * params.delay!).toFixed(2)} s (×${(params.decay! ** k).toFixed(2)})`);
@@ -36,9 +48,16 @@ export const echo: AudioEffectDef = {
     const when = heard.length
       ? `Echoes at ${heard.join(', ')}${more}.`
       : 'The delay is longer than the selection, so there is no echo.';
-    return when + clipping(echo.process(channels, rate, params));
+    const end =
+      length > before
+        ? ` Length: ${before.toFixed(2)} s → ${length.toFixed(2)} s.`
+        : params.longer !== 1 && params.decay! > 0
+          ? ' They are cut off at the end of the selection: tick the box to hear the last ones.'
+          : '';
+    return when + end + clipping(out);
   },
-  process: (channels, rate, { delay, decay }) => feedback(channels, rate, delay!, decay!),
+  process: (channels, rate, { delay, decay, longer }) =>
+    feedback(channels, rate, delay!, decay!, longer === 1 ? echoTail(delay!, decay!) : 0),
 };
 
 const TYPES: readonly DelayType[] = ['regular', 'bouncing', 'reverse'];
@@ -52,6 +71,7 @@ export const delay: AudioEffectDef = {
   id: 'audio.delay',
   label: 'Delay…',
   group: 'Space',
+  rings: true,
   syllabus: '11.2 delay / echo',
   why: 'Delay plays a set number of echoes, each quieter than the one before. Regular keeps the same time between echoes; Bouncing ball makes them come closer and closer together, like a ball bouncing to a stop; Reverse bouncing ball makes them further and further apart.',
   params: {

@@ -2,10 +2,21 @@
   // One picture in the preview: a playing proxy, a still or a colour, with its look — filters
   // as a CSS filter, pan & zoom as a CSS transform, a fade as a black or white layer on top.
   // V19: a turned clip is turned in a box of its turned shape, so it fits as in the export.
+  // A clip of another shape fills the frame as the project says (black bars, crop or stretch).
   import type { PreviewFrame } from '../app/preview.ts';
+  import type { ProjectSettings } from '../core/model/types.ts';
 
-  let { frame, playing }: { frame: Exclude<PreviewFrame, { kind: 'empty' }>; playing: boolean } =
-    $props();
+  let {
+    frame,
+    playing,
+    fit = 'letterbox',
+  }: {
+    frame: Exclude<PreviewFrame, { kind: 'empty' }>;
+    playing: boolean;
+    fit?: ProjectSettings['fit'];
+  } = $props();
+  /** What fitFilter (core/render/filters.ts) does in the export, in CSS. */
+  const objectFit = $derived({ letterbox: 'contain', crop: 'cover', stretch: 'fill' }[fit]);
   let video: HTMLVideoElement | undefined = $state();
 
   const look = $derived(frame.look);
@@ -42,6 +53,7 @@
         src={frame.src}
         preload="auto"
         class:turned={turn}
+        style:object-fit={objectFit}
         style:width={turn?.width}
         style:height={turn?.height}
         style:transform={turn?.transform}
@@ -51,6 +63,7 @@
         src={frame.src}
         alt=""
         class:turned={turn}
+        style:object-fit={objectFit}
         style:width={turn?.width}
         style:height={turn?.height}
         style:transform={turn?.transform}
@@ -85,7 +98,6 @@
   .fill {
     width: 100%;
     height: 100%;
-    object-fit: contain;
   }
   /* A quarter-turned box is larger than the frame one way: it keeps its size, centred. */
   .turned {

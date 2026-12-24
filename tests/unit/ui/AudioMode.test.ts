@@ -410,6 +410,24 @@ describe('tracks: mute, solo, gain, pan; selecting and time-shifting with the mo
     expect(t.state().solo).toHaveLength(1);
   });
 
+  it('gain and pan can be typed exactly, beside their sliders', async () => {
+    const t = await audioMode('/m/Task_11j_audio_1.mp3');
+    const type = (name: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    const pan = screen.getByLabelText('Exact pan of Task_11j_audio_1') as HTMLInputElement;
+    expect(pan.value).toBe('0');
+    await type('Exact pan of Task_11j_audio_1', '-35');
+    expect(t.doc().tracks[0]!.pan).toBe(-0.35);
+    await type('Exact gain of Task_11j_audio_1', '-4.5');
+    expect(t.doc().tracks[0]!.gain).toBe(-4.5);
+    // Too far is taken to the end; words change nothing and the box shows the value again.
+    await type('Exact pan of Task_11j_audio_1', '250');
+    expect(t.doc().tracks[0]!.pan).toBe(1);
+    await type('Exact pan of Task_11j_audio_1', 'left');
+    expect(t.doc().tracks[0]!.pan).toBe(1);
+    expect(pan.value).toBe('100');
+  });
+
   it('gain and pan sliders change the track (undoable)', async () => {
     const t = await audioMode('/m/Task_11j_audio_1.mp3');
     await fireEvent.change(screen.getByLabelText('Gain of Task_11j_audio_1'), {

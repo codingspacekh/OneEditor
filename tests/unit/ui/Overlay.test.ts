@@ -53,6 +53,25 @@ describe('V20 over the video in the screens', () => {
     expect(app.store.get().history.present.timeline).not.toHaveProperty('overlay');
   });
 
+  it('V20: two at once: a second row above the first, and the inspector changes which is in front', async () => {
+    const { app, id, overlay } = await withLogo();
+    app.addOverTheVideo(id('/m/Logo.png'));
+    render(Timeline, { props: { app } });
+    render(Inspector, { props: { app } });
+    const track = screen.getByLabelText('Over the video track');
+    expect(track.style.getPropertyValue('--rows')).toBe('1');
+    expect(screen.queryByRole('button', { name: /put behind|bring in front/i })).toBeNull();
+    app.addOverTheVideo(id('/m/clip.mp4'));
+    await waitFor(() => expect(track.style.getPropertyValue('--rows')).toBe('2'));
+    const row = (name: RegExp) =>
+      within(track).getByRole('button', { name }).style.getPropertyValue('--row');
+    expect([row(/clip\.mp4/), row(/Logo\.png/)]).toEqual(['0', '1']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Put behind Logo.png' }));
+    expect([row(/clip\.mp4/), row(/Logo\.png/)]).toEqual(['1', '0']);
+    expect(overlay().find((o) => o.type === 'image')!.above).toBe(true);
+    expect(screen.getByRole('button', { name: 'Bring in front of Logo.png' })).toBeTruthy();
+  });
+
   it('V20: the inspector sets its time, size, place, opacity and fades, with "Why use this?"', async () => {
     const { app, id, overlay } = await withLogo();
     app.setPlayhead(2);

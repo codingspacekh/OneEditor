@@ -70,7 +70,15 @@ export function createAnimationContext(deps: AnimationDeps) {
     busy: null,
     message: null,
   });
-  const patch = (change: Partial<AnimationState>) => store.update((s) => ({ ...s, ...change }));
+  const patch = (change: Partial<AnimationState>) =>
+    store.update((s) => ({
+      ...s,
+      // GB2: another layer chosen: painting goes on its picture, not on (a new) mask of it.
+      ...(change.layerId !== undefined && change.layerId !== s.layerId
+        ? { editingMask: false }
+        : {}),
+      ...change,
+    }));
   const present = (): AnimationDoc => store.get().history.present;
 
   function showError(error: unknown): void {
@@ -157,6 +165,13 @@ export function createAnimationContext(deps: AnimationDeps) {
   /** GN1 (M23): said once, the first time old undo steps are let go. */
   let toldOfLimit = false;
 
+  /** GB2: the current layer's mask gone (deleted, applied, undone): painting is on its picture. */
+  function leaveLostMask(): void {
+    const { editingMask, layerId } = store.get();
+    if (editingMask && !present().layers.find((l) => l.id === layerId)?.pixels?.mask)
+      patch({ editingMask: false });
+  }
+
   /** One undo step more (or none, when it changed nothing). */
   function executed(command: cmd.AnimCommand): void {
     let dropped = 0;
@@ -170,6 +185,7 @@ export function createAnimationContext(deps: AnimationDeps) {
       dropped = kept.dropped;
       return { ...s, history: kept.history };
     });
+    leaveLostMask();
     if (dropped > 0 && !toldOfLimit) {
       toldOfLimit = true;
       patch({
@@ -254,6 +270,7 @@ export function createAnimationContext(deps: AnimationDeps) {
     run,
     edit,
     moveSelection,
+    leaveLostMask,
     /** M23 (GB2): how an edit from `doc` moved the pixel selection, if it did (undo, redo). */
     selectionMove: (doc: AnimationDoc) => selectionMoves.get(doc),
     inBackground,

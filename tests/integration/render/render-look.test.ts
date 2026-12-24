@@ -13,6 +13,7 @@ import {
 } from '../../../src/core/model/factory.ts';
 import { setItemDuration, trimVideo } from '../../../src/core/model/timeline.ts';
 import type { MainItem, MediaAsset, Project, TitleSlide } from '../../../src/core/model/types.ts';
+import { compileProject } from '../../../src/core/render/compile.ts';
 import { createNodeMediaEngine } from '../../../src/main/media/engine.ts';
 import { bundledFfmpeg, run } from '../helpers/ffmpeg.ts';
 import { brightness, grayFrame, measure, tinyFrame } from '../helpers/measure.ts';
@@ -169,6 +170,22 @@ describe('looks in the exported video', () => {
     for (let y = 0; y < 9; y++)
       for (let x = 0; x < 16; x++)
         a.at(x, y).forEach((v, i) => expect(Math.abs(v - b.at(x, y)[i]!)).toBeLessThan(10));
+  });
+
+  it('V10 a snapshot late in a video does not write a picture for all the time before it', async () => {
+    const p = createProject({ name: 'late' });
+    const main = [{ ...title('#000000', 't'), duration: 60 }, clip('v', 0, 10)];
+    const project: Project = { ...p, media: [hd, halves], timeline: { ...p.timeline, main } };
+    const { args } = compileProject(project, {
+      frameAt: 66,
+      mediaPath: (asset) => join(dir, asset.path),
+    });
+    const { stderr } = await run(bundledFfmpeg().ffmpeg, ['-y', ...args, join(dir, 'late.png')], {
+      maxBuffer: 1 << 26,
+    });
+    // Only the short stretch round the moment is written, not 66 s of the same picture.
+    const written = [...stderr.matchAll(/frame=\s*(\d+)/g)].at(-1);
+    expect(Number(written![1])).toBeLessThan(20);
   });
 
   it('V10 a snapshot with the playhead inside the very last frame (M17 exam trial)', async () => {

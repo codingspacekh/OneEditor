@@ -19,6 +19,7 @@ function withOverlay(): Project {
       ...p.timeline,
       overlay: [
         { ...createOverlayItem(logo, 0, { id: 'o', duration: 30 }), opacity: 0.8, fadeIn: 1 },
+        { ...createOverlayItem(clip2, 2, { id: 'pip' }), above: true },
         { ...createOverlayItem(clip2, 30, { id: 'p' }), muted: false, volume: 0.5 } as OverlayItem,
       ],
     },
@@ -43,8 +44,9 @@ describe('V20 saving pictures and videos over the video (P1)', () => {
     ['no start', { overlay: [{ ...withOverlay().timeline.overlay![0], start: 'soon' }] }],
     ['no width', { overlay: [{ ...withOverlay().timeline.overlay![0], widthPercent: null }] }],
     ['a bad fade', { overlay: [{ ...withOverlay().timeline.overlay![0], fadeIn: 'slow' }] }],
-    ['a video without trim', { overlay: [{ ...withOverlay().timeline.overlay![1], in: null }] }],
-    ['a video without muted', { overlay: [{ ...withOverlay().timeline.overlay![1], muted: 1 }] }],
+    ['a bad track', { overlay: [{ ...withOverlay().timeline.overlay![0], above: 2 }] }],
+    ['a video without trim', { overlay: [{ ...withOverlay().timeline.overlay![2], in: null }] }],
+    ['a video without muted', { overlay: [{ ...withOverlay().timeline.overlay![2], muted: 1 }] }],
   ])('V20: refuses a damaged file: %s', (_, change) => {
     const p = withOverlay();
     const text = JSON.stringify({ ...p, timeline: { ...p.timeline, ...change } });

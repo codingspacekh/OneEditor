@@ -32,6 +32,7 @@ export const reverb: AudioEffectDef = {
   id: 'audio.reverb',
   label: 'Reverb…',
   group: 'Space',
+  rings: true,
   syllabus: '11.2 reverberation',
   why: 'Reverb makes a sound seem to be played in a larger room, where it bounces off the walls and dies away slowly. A small amount gives a voice a fuller, richer, softer feel; a lot sounds like a hall or a cave. Reverberance sets how long it rings on, room size how big the room sounds.',
   params: {
@@ -69,7 +70,9 @@ export const reverb: AudioEffectDef = {
     const ring = ringSeconds(settings(params));
     const before = (channels[0]?.length ?? 0) / rate;
     const longer =
-      params.tail === 1 ? ` Length: ${before.toFixed(2)} s → ${(before + ring).toFixed(2)} s.` : '';
+      params.tail === 1
+        ? ` Length: ${before.toFixed(2)} s → ${(before + ring).toFixed(2)} s.`
+        : ' It is cut off at the end of the selection: tick the box to let it ring on.';
     return `It rings on for about ${ring.toFixed(1)} s after a sound stops.${longer}`;
   },
   process: (channels, rate, params) => room(channels, rate, settings(params)),

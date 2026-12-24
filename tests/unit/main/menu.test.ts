@@ -114,6 +114,19 @@ describe('X3 native menus', () => {
     ).toBe(false);
   });
 
+  it.each([
+    ['Rulers', 'rulers'],
+    ['Grid', 'grid'],
+    ['Snap', 'snap'],
+  ])('AN2 View ▸ %s sends "%s" to the page', (label, action) => {
+    const send = vi.fn<(a: MenuAction) => void>();
+    const item = items(find(menuTemplate('darwin', send, false), 'View')).find(
+      (i) => i.label === label,
+    )!;
+    (item.click as () => void)();
+    expect(send).toHaveBeenCalledWith(action);
+  });
+
   it('developer tools appear only while developing', () => {
     const view = (dev: boolean) =>
       items(
@@ -194,6 +207,9 @@ describe('X3 native menus', () => {
       ['Show / Hide Right Panel', 'CmdOrCtrl+Alt+2'],
       ['Show / Hide Timeline', 'CmdOrCtrl+Alt+3'],
       ['Reset Layout', undefined],
+      ['Rulers', undefined],
+      ['Grid', undefined],
+      ['Snap', undefined],
       ['Outline', 'Ctrl+Shift+Y'],
       ['Pixel Grid', undefined],
     ]);
@@ -203,6 +219,9 @@ describe('X3 native menus', () => {
       'toggleRight',
       'toggleBottom',
       'resetLayout',
+      'rulers',
+      'grid',
+      'snap',
       'outline',
       'pixelGrid',
     ]);

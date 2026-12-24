@@ -85,6 +85,15 @@ describe('text inspector (screens 02–04)', () => {
     );
   });
 
+  it('V4 a subtitle goes below the title by a typed distance, not by empty lines', async () => {
+    const { item } = withCaption();
+    await change('Move down', '12');
+    expect(item().style.down).toBe(12);
+    await change('Move down', '120');
+    expect(screen.getByRole('alert').textContent).toMatch(/between −100 and 100 %/);
+    expect(item().style.down).toBe(12);
+  });
+
   it('explains a size that is too big, and changes nothing', async () => {
     const { item } = withCaption();
     await change('Size', '900');

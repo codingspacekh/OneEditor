@@ -10,9 +10,12 @@
   import { tick } from 'svelte';
   import type { App } from '../../app/app.ts';
   import { editorOf } from './editor.ts';
+  import { graphicOf } from '../../core/graphics/document.ts';
+  import { DECIMALS, fromPx, toPx } from '../../core/graphics/units.ts';
   import { withWhy } from '../../core/effects/help.ts';
   import Icon, { type IconName } from '../Icon.svelte';
   import { animUi } from './animation-ui.svelte.ts';
+  import NumField from './NumField.svelte';
   import {
     familiesFor,
     familyButtonName,
@@ -26,6 +29,10 @@
   const anim = $derived(editor.anim);
   const store = $derived(editor.anim.store);
   const view = $derived($store.history.present.view);
+  /** G6: the grid spacing in the image's units in Graphics mode (px in an animation). */
+  const image = $derived(
+    editor.still ? graphicOf($store.history.present) : { units: 'px' as const, dpi: 96 },
+  );
   const families = $derived(familiesFor(editor.still));
 
   /** How long a press on a family's button opens its flyout (Photoshop's hold). */
@@ -104,7 +111,12 @@
   }
 
   function onMenuKey(e: KeyboardEvent) {
-    const items = [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+    const items = [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"], input') ?? [])];
+    const typing = e.target instanceof HTMLInputElement;
+    // In the grid spacing box, the keys that move in its words are the box's own.
+    if (typing && (e.key === 'Home' || e.key === 'End')) return;
+    // Leaving the box applies what was typed, before the flyout (and the box) goes.
+    if (typing && e.key === 'Tab') (e.target as HTMLInputElement).blur();
     const at = items.indexOf(document.activeElement as HTMLElement);
     const go = (i: number) => items[(i + items.length) % items.length]?.focus();
     if (e.key === 'ArrowDown') go(at + 1);
@@ -142,24 +154,21 @@
       icon: 'ruler' as IconName,
       on: view.rulers,
       title: withWhy('Show the rulers (drag a guide out of them)', 'rulersGrid'),
-      flip: () => anim.setView({ rulers: !view.rulers }),
+      flip: () => anim.toggleRulers(),
     },
     {
       label: 'Grid',
       icon: 'grid' as IconName,
       on: view.grid.show,
       title: withWhy(`Show the grid (${view.grid.size} px)`, 'rulersGrid'),
-      flip: () => anim.setView({ grid: { ...view.grid, show: !view.grid.show } }),
+      flip: () => anim.toggleGrid(),
     },
     {
       label: 'Snap',
       icon: 'snap' as IconName,
       on: snapping,
       title: withWhy('Snap to the grid, guides and objects (hold Alt to move freely)', 'snapping'),
-      flip: () => {
-        const on = !(view.snap.grid || view.snap.guides || view.snap.objects);
-        anim.setView({ snap: { ...view.snap, grid: on, guides: on, objects: on } });
-      },
+      flip: () => anim.toggleSnap(),
     },
     // GV7 (M19): View ▸ Outline.
     {
@@ -317,6 +326,15 @@
           <span class="tick" aria-hidden="true">{h.on ? '✓' : ''}</span>
         </button>
       {/each}
+      <div class="spacing" role="group" aria-label="Grid">
+        <NumField
+          label="Grid spacing"
+          value={fromPx(view.grid.size, image.units, image.dpi)}
+          unit={image.units}
+          decimals={image.units === 'px' ? 0 : DECIMALS[image.units]}
+          commit={(v) => anim.setGridSize(toPx(v, image.units, image.dpi))}
+        />
+      </div>
     </div>
   {/if}
 </div>
@@ -439,6 +457,12 @@
   .flyout kbd {
     font: 500 11px var(--mono);
     color: var(--tx-3);
+  }
+  .flyout .spacing {
+    margin-top: 4px;
+    padding: 7px 8px 1px;
+    border-top: 1px solid var(--line);
+    max-width: 200px;
   }
   .flyout .tick {
     color: var(--accent);

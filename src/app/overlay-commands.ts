@@ -2,7 +2,8 @@
 // rules live in core/model/overlay.ts. The overlay track is left out of the project while empty.
 import { EditError } from '../core/model/errors.ts';
 import {
-  assertFitsOverlayTrack,
+  fitOverlay,
+  swapOverlayOrder,
   trimOverlayVideo,
   validateOverlay,
 } from '../core/model/overlay.ts';
@@ -10,6 +11,8 @@ import type { Seconds } from '../core/model/time.ts';
 import { mainTrackDuration, MIN_DURATION } from '../core/model/timeline.ts';
 import type { Id, OverlayItem, OverlayPlacement, Project } from '../core/model/types.ts';
 import type { Command } from './history.ts';
+
+const GONE = 'This item could not be found. It may already have been deleted.';
 
 export function addOverlayItem(item: OverlayItem): Command {
   return {
@@ -21,8 +24,7 @@ export function addOverlayItem(item: OverlayItem): Command {
         throw new EditError('Only a picture or a video can go over the video.');
       }
       const track = p.timeline.overlay ?? [];
-      assertFitsOverlayTrack(track, validateOverlay(item));
-      return withOverlay(p, [...track, item]);
+      return withOverlay(p, [...track, fitOverlay(track, validateOverlay(item))]);
     },
   };
 }
@@ -73,6 +75,18 @@ export function setOverlayPlacement(id: Id, change: Partial<OverlayPlacement>): 
   return {
     label: 'Change place and size',
     apply: (p) => updateOverlay(p, id, (item) => ({ ...item, ...change })),
+  };
+}
+
+/** Of two that show at once, which is in front: this one goes behind, or comes in front. */
+export function swapOverlay(id: Id, inFront = false): Command {
+  return {
+    label: inFront ? 'Bring in front' : 'Put behind',
+    apply: (p) => {
+      const track = p.timeline.overlay ?? [];
+      if (!track.some((o) => o.id === id)) throw new EditError(GONE);
+      return withOverlay(p, swapOverlayOrder(track, id));
+    },
   };
 }
 
@@ -141,9 +155,8 @@ export function showOverlayForWholeVideo(id: Id): Command {
 function updateOverlay(p: Project, id: Id, change: (item: OverlayItem) => OverlayItem): Project {
   const track = p.timeline.overlay ?? [];
   const old = track.find((o) => o.id === id);
-  if (!old) throw new EditError('This item could not be found. It may already have been deleted.');
-  const changed = validateOverlay(change(old));
-  assertFitsOverlayTrack(track, changed);
+  if (!old) throw new EditError(GONE);
+  const changed = fitOverlay(track, validateOverlay(change(old)));
   return withOverlay(
     p,
     track.map((o) => (o.id === id ? changed : o)),

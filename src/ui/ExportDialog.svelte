@@ -84,14 +84,17 @@
         ? [{ w: even(size.width), h: even(size.height), note: `same as ${fileNameOf(asset.path)}` }]
         : [];
     });
-    const byHeight = [1080, 720, 540, 480, 360].map((h) => ({
-      w: even((h * s.width) / s.height),
-      h,
+    // The project's shape by its shorter side, so a vertical project is offered 1080 × 1920.
+    const upright = s.height > s.width;
+    const byShortSide = [1080, 720, 540, 480, 360].map((side) => ({
+      w: upright ? side : even((side * s.width) / s.height),
+      h: upright ? even((side * s.height) / s.width) : side,
+      note: side === 1080 ? 'Full HD' : side === 720 ? 'HD' : '',
     }));
     const list = [
       { w: s.width, h: s.height, note: 'same as project' },
       ...sources,
-      ...byHeight.map((x) => ({ ...x, note: x.h === 1080 ? 'Full HD' : x.h === 720 ? 'HD' : '' })),
+      ...byShortSide,
       { w: 720, h: 576, note: 'DVD PAL' },
       { w: 720, h: 480, note: 'DVD NTSC' },
       { w: format.width, h: format.height, note: '' },
@@ -139,11 +142,16 @@
     ];
   });
 
-  const codecLine = $derived(
-    format.compression === 'lossless'
-      ? CONTAINERS[format.container].codecs.lossless
-      : `${CONTAINERS[format.container].codecs.lossy} · ${videoKbps(format)} + ${audioKbps(format)} kbit/s`,
-  );
+  /** "H.264 video · AAC sound · 6221 + 192 kbit/s"; without the sound when the video has none. */
+  const codecLine = $derived.by(() => {
+    const both = CONTAINERS[format.container].codecs[format.compression];
+    const codec = summary.hasAudio ? both : both.split(' · ')[0]!;
+    if (format.compression === 'lossless') return codec;
+    const rate = summary.hasAudio
+      ? `${videoKbps(format)} + ${audioKbps(format)}`
+      : `${videoKbps(format)}`;
+    return `${codec} · ${rate} kbit/s`;
+  });
 
   function exportNow(): void {
     void app.exportVideo({ format: { ...format }, alsoSaveProject: alsoSave });

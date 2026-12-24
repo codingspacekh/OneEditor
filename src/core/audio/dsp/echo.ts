@@ -18,16 +18,31 @@ export interface DelaySettings {
   keepLength?: boolean;
 }
 
-/** `delay` seconds, `decay` 0–1: each echo is the one before × decay. */
+/** An echo this quiet beside the sound (60 dB less) is no longer heard. */
+const SILENT = 0.001;
+/** Echoes that hardly fade, or not at all (decay 1), stop here. */
+const LONGEST_TAIL = 30;
+
+/** How long the echoes go on after the sound, in seconds: whole gaps, until they are not heard. */
+export function echoTail(delay: number, decay: number): number {
+  if (decay <= 0) return 0;
+  const echoes = decay < 1 ? Math.ceil(Math.log(SILENT) / Math.log(decay)) : Infinity;
+  const most = Math.max(1, Math.floor(LONGEST_TAIL / delay));
+  return Math.min(echoes, most) * delay;
+}
+
+/** `delay` seconds, `decay` 0–1: each echo is the one before × decay; `tail` seconds added. */
 export function echo(
   channels: Channels,
   rate: number,
   delay: number,
   decay: number,
+  tail = 0,
 ): Float32Array[] {
   const gap = Math.round(delay * rate);
   return channels.map((input) => {
-    const out = input.slice();
+    const out = new Float32Array(input.length + Math.round(tail * rate));
+    out.set(input);
     if (gap < 1) return out;
     for (let i = gap; i < out.length; i++) out[i]! += decay * out[i - gap]!;
     return out;

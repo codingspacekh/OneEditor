@@ -24,8 +24,11 @@ export function effectActions(ctx: AudioContext) {
     return tryEdit(`${def.label.replace('…', '')} ${range(sel)}`, (tx) => {
       validateParams(def, params);
       def.check?.(selectedSound(), params);
-      applyToSelection(tx, sel, (channels, rate) =>
-        def.process(channels, rate, params, effectContext()),
+      applyToSelection(
+        tx,
+        sel,
+        (channels, rate) => def.process(channels, rate, params, effectContext()),
+        { joined: def.rings === true },
       );
     });
   }

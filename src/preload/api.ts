@@ -250,6 +250,10 @@ export type MenuAction =
   | 'placeTemplate'
   | 'importSvg'
   | 'outline'
+  /** AN2: View ▸ Rulers, Grid and Snap in Animation and Graphics mode. */
+  | 'rulers'
+  | 'grid'
+  | 'snap'
   /** GB6, G8, GB1 (M21): Graphics mode's Image menu and View ▸ Pixel Grid. */
   | 'imageSize'
   | 'canvasSize'

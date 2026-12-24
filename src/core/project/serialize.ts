@@ -167,7 +167,8 @@ function isOverlayItem(o: Obj): boolean {
     kind &&
     has(o, ['id', 'assetId', 'position'], isString) &&
     has(o, ['start', 'widthPercent', 'margin', 'opacity'], isNumber) &&
-    [o.fadeIn, o.fadeOut].every((n) => n === undefined || isNumber(n))
+    [o.fadeIn, o.fadeOut].every((n) => n === undefined || isNumber(n)) &&
+    (o.above === undefined || typeof o.above === 'boolean')
   );
 }
 

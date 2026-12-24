@@ -13,7 +13,7 @@
   // selected, the arrows move the layer or the selected pixels (Shift: 10 px).
   import type { App } from '../../app/app.ts';
   import type { Tool } from '../../app/animation.ts';
-  import { shortcutAllowed } from '../keys.ts';
+  import { drawingShortcutAllowed, shortcutAllowed } from '../keys.ts';
   import { readClipboardPicture } from '../../adapters/canvas/clipboard-picture.ts';
   import { BRUSH_TOOLS, isBrushTool } from '../../core/graphics/pixels/presets.ts';
   import { isRetouchBrushTool } from '../../core/graphics/pixels/retouch-options.ts';
@@ -80,7 +80,7 @@
 
   function onkeydown(e: KeyboardEvent): void {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.altKey && !busy(e.target)) {
+    if (mod && animUi.dialog === null && drawingShortcutAllowed(e)) {
       const key = e.key.toLowerCase();
       // GB2 (M21): on a pixel layer with pixels selected, Ctrl/Cmd + D deselects (as Photoshop).
       if (key === 'd' && g.onPixelLayer() && g.hasPixelSelection()) {
