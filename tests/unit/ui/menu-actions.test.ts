@@ -1,6 +1,7 @@
 // Native menu items act on the mode that is showing (Video or Audio).
 import { describe, expect, it, vi } from 'vitest';
 import { menuActions } from '../../../src/ui/menu-actions.ts';
+import { animUi } from '../../../src/ui/animation/animation-ui.svelte.ts';
 import { leaveLearn, ui } from '../../../src/ui/ui-state.svelte.ts';
 import { testApp } from '../../helpers/test-app.ts';
 
@@ -109,6 +110,37 @@ describe('menu actions follow the mode', () => {
     actions.outline();
     expect(wire(app.animation)).toBe(true);
     expect(wire(app.graphics)).toBe(true);
+  });
+
+  it('SG57 Edit ▸ Paste in Place pastes in the drawing mode showing, and nothing elsewhere', () => {
+    const { app } = testApp();
+    const actions = menuActions(app);
+    const graphics = vi.spyOn(app.graphics, 'pasteInPlace');
+    const animation = vi.spyOn(app.animation, 'pasteInPlace');
+    ui.mode = 'Graphics';
+    actions.pasteInPlace();
+    expect(graphics).toHaveBeenCalledTimes(1);
+    ui.mode = 'Animation';
+    actions.pasteInPlace();
+    expect(animation).toHaveBeenCalledTimes(1);
+    ui.mode = 'Video';
+    actions.pasteInPlace();
+    expect(graphics).toHaveBeenCalledTimes(1);
+    expect(animation).toHaveBeenCalledTimes(1);
+  });
+
+  it('SG69 View ▸ Safe Zones switches the zones on and off; from Video it shows Graphics mode', () => {
+    const { app } = testApp();
+    const actions = menuActions(app);
+    animUi.safeZones = false;
+    ui.mode = 'Animation';
+    actions.safeZones();
+    expect(animUi.safeZones).toBe(true);
+    expect(ui.mode).toBe('Animation');
+    ui.mode = 'Video';
+    actions.safeZones();
+    expect(animUi.safeZones).toBe(false);
+    expect(ui.mode).toBe('Graphics');
   });
 
   it('AN2 View ▸ Rulers, Grid and Snap switch the drawing mode showing, and nothing elsewhere', () => {

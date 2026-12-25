@@ -40,6 +40,8 @@ describe('X3 native menus', () => {
     ['Export Video…', 'CmdOrCtrl+E', 'export'],
     ['Export Audio…', 'CmdOrCtrl+Shift+E', 'exportAudio'],
     ['Package Project…', 'CmdOrCtrl+Shift+P', 'package'],
+    ['Import Subtitles…', undefined, 'importSubtitles'],
+    ['Export Subtitles…', undefined, 'exportSubtitles'],
     ['New Animation', undefined, 'newAnimation'],
     ['Open Animation…', undefined, 'openAnimation'],
     ['Export Animation…', undefined, 'exportAnimation'],
@@ -93,6 +95,17 @@ describe('X3 native menus', () => {
     expect(item.accelerator).toBe('CmdOrCtrl+A');
     (item.click as () => void)();
     expect(send).toHaveBeenCalledWith('selectAll');
+  });
+
+  it('SG57: Edit ▸ Paste in Place shows Ctrl+Shift+V and sends "pasteInPlace" (the page keeps the key, so a text box still pastes)', () => {
+    const send = vi.fn<(a: MenuAction) => void>();
+    const edit = items(find(menuTemplate('win32', send, false), 'Edit'));
+    const labels = edit.map((i) => i.label ?? i.role);
+    expect(labels.indexOf('Paste in Place')).toBe(labels.indexOf('paste') + 1);
+    const item = edit.find((i) => i.label === 'Paste in Place')!;
+    expect(item).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+V', registerAccelerator: false });
+    (item.click as () => void)();
+    expect(send).toHaveBeenCalledWith('pasteInPlace');
   });
 
   it('Windows has Exit in the File menu; macOS quits from the app menu', () => {
@@ -212,6 +225,7 @@ describe('X3 native menus', () => {
       ['Snap', undefined],
       ['Outline', 'Ctrl+Shift+Y'],
       ['Pixel Grid', undefined],
+      ['Safe Zones', undefined],
     ]);
     for (const i of ours) (i.click as () => void)();
     expect(send.mock.calls.map((c) => c[0])).toEqual([
@@ -224,6 +238,7 @@ describe('X3 native menus', () => {
       'snap',
       'outline',
       'pixelGrid',
+      'safeZones',
     ]);
   });
 

@@ -5,9 +5,12 @@
   import { propertyFilter } from './property-search.ts';
   import type { App } from '../app/app.ts';
   import {
+    duplicateText,
     moveTimedItem,
+    repeatClip,
     setClipMuted,
     setClipSpeed,
+    setSpeedRamp,
     setClipTurn,
     setClipVolume,
     setDuration,
@@ -15,7 +18,8 @@
     unlinkClipSound,
   } from '../app/commands.ts';
   import { newId } from '../core/model/factory.ts';
-  import { itemDuration, layoutMain } from '../core/model/timeline.ts';
+  import { itemDuration, layoutMain, MAX_SPEED } from '../core/model/timeline.ts';
+  import GroupWith from './GroupWith.svelte';
   import { fileNameOf } from '../core/project/relocate.ts';
   import { toMediaUrl } from '../core/media-url.ts';
   import { turnLabel } from '../core/effects/turn.ts';
@@ -33,7 +37,8 @@
 
   let { app }: { app: App } = $props();
   const store = $derived(app.store);
-  const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4];
+  /** SG85: 8× and 16× for a clip without sound (a time-lapse). */
+  const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8, 16];
   /** V19: the turns offered, [degrees clockwise, button, name]. */
   const TURNS = [
     [0, '0°', 'Not turned'],
@@ -110,6 +115,20 @@
     const t = $store.playhead;
     if (t < laid.start || t > laid.end) return null;
     return laid.item.in + (t - laid.start) * laid.item.speed;
+  }
+
+  /** SG44: a copy of the caption right after it, then selected. */
+  function duplicate(id: string): void {
+    const copy = newId();
+    actionError = app.edit(duplicateText(id, copy));
+    if (!actionError) app.select(copy);
+  }
+
+  /** SG51: a speed ramp from the clip's speed (or its ramp's) to another. */
+  function ramp(clip: VideoClip, change: { from?: number; to?: number }): string | null {
+    const from = change.from ?? clip.ramp?.from ?? clip.speed;
+    const to = change.to ?? clip.ramp?.to ?? clip.speed;
+    return app.edit(setSpeedRamp(clip.id, { from, to }));
   }
 
   function setFromPlayhead(side: 'in' | 'out'): void {
@@ -207,7 +226,15 @@
           commit={(t) => app.edit(setDuration(textItem.id, t))}
         />
       </div>
+      <div class="prop-buttons">
+        <button
+          title="A copy with the same words, style and effects, right after this one"
+          onclick={() => duplicate(textItem.id)}>Duplicate</button
+        >
+      </div>
+      {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
     </section>
+    {#key textItem.id}<GroupWith {app} id={textItem.id} />{/key}
     {#key textItem.id}<TextInspector {app} item={textItem} />{/key}
   {:else if !item}
     <p class="empty">Select a clip on the timeline to change it.</p>
@@ -289,10 +316,10 @@
 
       <section>
         <h3>Speed <span class="syl">11.1</span></h3>
-        <div class="prop-buttons speeds" style:--n="6">
+        <div class="prop-buttons speeds" style:--n="4">
           {#each SPEEDS as speed (speed)}
             <button
-              aria-pressed={item.speed === speed}
+              aria-pressed={!item.ramp && item.speed === speed}
               onclick={() => (actionError = app.edit(setClipSpeed(item.id, speed)))}
               >{speed}×</button
             >
@@ -308,11 +335,80 @@
           />
         </div>
         <p class="hint">
-          Source {(item.out - item.in).toFixed(2)} s ÷ {item.speed} = {itemDuration(item).toFixed(
-            2,
-          )} s on the timeline
+          Source {(item.out - item.in).toFixed(2)} s ÷ {Number(item.speed.toFixed(3))} = {itemDuration(
+            item,
+          ).toFixed(2)} s on the timeline{item.ramp ? ' (the average speed of the ramp)' : ''}
         </p>
+        {#if item.speed > MAX_SPEED}
+          <p class="hint">Faster than {MAX_SPEED}×, a clip plays without its sound.</p>
+        {/if}
         <Why tool="speed" />
+      </section>
+
+      <section>
+        <h3>Speed ramp <span class="syl">11.1</span></h3>
+        <div class="prop-row">
+          <label class="prop-check">
+            <input
+              type="checkbox"
+              checked={!!item.ramp}
+              onchange={(e) =>
+                (actionError = e.currentTarget.checked
+                  ? ramp(item, { to: item.speed * 2 <= 16 ? item.speed * 2 : item.speed / 2 })
+                  : app.edit(setSpeedRamp(item.id, null)))}
+            />
+            Change speed smoothly
+          </label>
+        </div>
+        {#if item.ramp}
+          <div class="prop-row">
+            <NumberField
+              label="Start speed"
+              value={item.ramp.from}
+              unit="×"
+              example="1"
+              commit={(n) => ramp(item, { from: n })}
+            />
+            <NumberField
+              label="End speed"
+              value={item.ramp.to}
+              unit="×"
+              example="4"
+              commit={(n) => ramp(item, { to: n })}
+            />
+          </div>
+          <p class="hint">
+            The speed glides from the start speed to the end speed. The clip’s own sound is not
+            heard during a speed ramp.
+          </p>
+        {/if}
+      </section>
+
+      <section>
+        <h3>Repeat <span class="syl">11.1</span></h3>
+        <div class="prop-buttons" style:--n="2">
+          <button
+            title="Play the clip twice, one after the other"
+            onclick={() => (actionError = app.edit(repeatClip(item.id, { times: 2 })))}
+            >Repeat ×2</button
+          >
+          <button
+            title="Play the clip three times, one after the other"
+            onclick={() => (actionError = app.edit(repeatClip(item.id, { times: 3 })))}
+            >Repeat ×3</button
+          >
+        </div>
+        <div class="prop-row">
+          <TimeField
+            label="Loop to fill"
+            value={itemDuration(item)}
+            commit={(t) => app.edit(repeatClip(item.id, { fill: t }))}
+          />
+        </div>
+        <p class="hint">
+          Copies go right after the clip. Loop to fill: type how long it should play in all; the
+          last copy is cut short.
+        </p>
       </section>
       {@render turnAndFlip(item)}
     {/if}

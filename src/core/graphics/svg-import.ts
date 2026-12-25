@@ -94,6 +94,9 @@ const INHERITED = [
   'stroke-width',
   'stroke-opacity',
   'stroke-dasharray',
+  // SG55: a line's ends and corners, when the SVG gives them.
+  'stroke-linecap',
+  'stroke-linejoin',
   'font-family',
   'font-size',
   'font-weight',
@@ -699,11 +702,13 @@ export function readSvg(source: string, options: SvgReadOptions = {}): SvgImage 
         colour = { hex: opaqueOf(ramp.stops[0]?.colour ?? '#000000'), alpha: 1 };
       } else colour = strokeSpec.colour;
       const opacity = opacityOf(style['stroke-opacity']) * colour.alpha;
+      const dash = dashOf(style['stroke-dasharray'], width / Math.max(scaleOf(m), EPS));
       stroke = {
         colour: colour.hex,
         width: clean(width),
-        dash: dashOf(style['stroke-dasharray'], width / Math.max(scaleOf(m), EPS)),
+        dash,
         ...(opacity < 1 ? { opacity: clean(opacity * 100) } : {}),
+        ...capJoinOf(style['stroke-linecap'], style['stroke-linejoin'], dash),
       };
     }
     const fillOpacity = opacityOf(style['fill-opacity']) * fill.alpha;
@@ -713,6 +718,25 @@ export function readSvg(source: string, options: SvgReadOptions = {}): SvgImage 
       ...(fillOpacity < 1 && fill.paint.kind !== 'none'
         ? { fillOpacity: clean(fillOpacity * 100) }
         : {}),
+    };
+  }
+
+  /**
+   * SG55: stroke-linecap and stroke-linejoin the app has (miter-clip and arcs: sharp), kept when
+   * they are not what the app draws anyway (an SVG it exported comes back as it was).
+   */
+  function capJoinOf(
+    cap: string | undefined,
+    join: string | undefined,
+    dash: Dash,
+  ): Partial<Stroke> {
+    const c = cap?.trim();
+    const j = join?.trim();
+    const usual = dash === 'dashed' ? 'butt' : 'round';
+    const joined = j === 'miter-clip' || j === 'arcs' ? 'miter' : j;
+    return {
+      ...((c === 'butt' || c === 'round' || c === 'square') && c !== usual ? { cap: c } : {}),
+      ...(joined === 'miter' || joined === 'bevel' ? { join: joined } : {}),
     };
   }
 

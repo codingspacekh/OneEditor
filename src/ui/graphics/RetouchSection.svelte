@@ -36,6 +36,7 @@
   const HINTS: Record<string, string> = {
     clone:
       'Alt-click (Option-click on a Mac) a clean place to copy from, then paint over what to remove. The cross shows where the pixels come from.',
+    spot: 'Click each speck or drag over a scratch, a little beyond its edge: the pixels are copied from round it and matched to the light there. Untick Spot heal to choose the place to copy from yourself.',
     heal: 'Alt-click (Option-click on a Mac) a clean place to copy from, then paint over what to remove, a little beyond its edge: when you let go, the colour and light are matched to the surroundings. Best on sky, sea, sand and walls; on busy textures use the clone stamp. A selection round the part keeps the heal from borrowing colour from what is next to it.',
     'blur-brush': 'Paint over the places to soften; go over again to soften more.',
     'sharpen-brush': 'Paint over the places to bring out detail; too much shows bright edges.',
@@ -51,22 +52,34 @@
       {TITLES[tool]}
       <span class="syl">19.3 tools/filters to alter parts of an image</span>
     </h4>
-    {#if copies}
-      <p class="source" data-testid="clone-source">
-        {#if options.source}
-          Copying from {options.source.x}, {options.source.y}
-        {:else}
-          No source yet: Alt-click (Option-click) the place to copy from.
-        {/if}
-      </p>
+    {#if tool === 'heal'}
+      <!-- SG53: a spot heal finds its own source round the spot. -->
       <label class="check">
         <input
           type="checkbox"
-          checked={options.aligned}
-          onchange={(e) =>
-            anim.setRetouch({ aligned: (e.currentTarget as HTMLInputElement).checked })}
-        /> Aligned: each stroke keeps the same distance from the source
+          checked={options.spot === true}
+          onchange={(e) => anim.setRetouch({ spot: (e.currentTarget as HTMLInputElement).checked })}
+        /> Spot heal: copy from round the spot by itself (no Alt-click)
       </label>
+    {/if}
+    {#if copies}
+      {#if !(tool === 'heal' && options.spot)}
+        <p class="source" data-testid="clone-source">
+          {#if options.source}
+            Copying from {options.source.x}, {options.source.y}
+          {:else}
+            No source yet: Alt-click (Option-click) the place to copy from.
+          {/if}
+        </p>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={options.aligned}
+            onchange={(e) =>
+              anim.setRetouch({ aligned: (e.currentTarget as HTMLInputElement).checked })}
+          /> Aligned: each stroke keeps the same distance from the source
+        </label>
+      {/if}
       <div class="field">
         <label for="retouch-sample">Copy from</label>
         <select
@@ -137,7 +150,7 @@
     {#if $store.editingMask && tool !== 'red-eye'}
       <p class="hint">On the layer mask: the mask’s greys are copied, blurred or smudged.</p>
     {/if}
-    <p class="hint">{HINTS[tool]}</p>
+    <p class="hint">{HINTS[tool === 'heal' && options.spot ? 'spot' : tool]}</p>
     <Why tool={copies ? 'graphicClone' : 'graphicRetouch'} />
   </div>
 {/if}

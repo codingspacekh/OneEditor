@@ -1,6 +1,7 @@
 // D9 (M21): the Graphics mode file (.mveg, and its recovery file): a stored zip of doc.json (the
 // document as an animation file's JSON, each raster only a reference) and one lossless PNG per
-// pixel layer's bitmap and per layer mask (pixels/<n>.png, pixels/<n>-mask.png). One file to hand
+// pixel layer's bitmap and per layer mask (pixels/<n>.png, pixels/<n>-mask.png), and (SG59) the
+// pixels a scaled layer was placed with (pixels/<n>-original.png). One file to hand
 // in or move; PNG keeps the pixels exact; doc.json stays readable. A .mveg made before M21 is the
 // JSON alone, and still opens. A raster's PNG is kept beside it once made (rasters never change),
 // so saving again, or the autosave, writes again only the layers that changed.
@@ -102,7 +103,7 @@ export async function readGraphicFile(
   try {
     await Promise.all(
       [...entries]
-        .filter(([name]) => /^pixels\/\d+(-mask)?\.png$/.test(name))
+        .filter(([name]) => /^pixels\/\d+(-mask|-original)?\.png$/.test(name))
         .map(async ([name, png]) =>
           rasters.set(name, await rasterOf(png, name.endsWith('-mask.png'), compression)),
         ),

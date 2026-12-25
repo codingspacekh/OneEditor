@@ -22,7 +22,12 @@ export function changePixels(
   change: (pixels: PixelContent) => PixelContent,
 ): AnimationDoc {
   const before = pixelLayerOf(doc, id).pixels;
-  const after = change(before);
+  let after = change(before);
   if (after === before) return doc;
+  // SG59: pixels changed any other way than from their original: it no longer fits (let go).
+  if (after.original && after.original === before.original && after.bitmap !== before.bitmap) {
+    after = { ...after };
+    delete after.original;
+  }
   return changeLayer(doc, id, (layer) => ({ ...layer, pixels: after }));
 }

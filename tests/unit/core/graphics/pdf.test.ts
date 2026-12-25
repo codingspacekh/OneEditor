@@ -87,7 +87,8 @@ describe('G11 pdfPageHtml: the page printed', () => {
       height: 11.6933,
     });
     expect(html).toMatch(/^<!DOCTYPE html>/);
-    expect(html).toContain('@page { size: 8.2667in 11.6933in; margin: 0; }');
+    // SG54: printed on paper 4 points bigger (Chromium rounds a page), then cut to the page.
+    expect(html).toContain('@page { size: 8.3223in 11.7489in; margin: 0; }');
     expect(html).toMatch(/svg \{[^}]*width: 8.2667in; height: 11.6933in;/);
     expect(html).toContain('<svg xmlns="http://www.w3.org/2000/svg" width="10cm"></svg>');
   });

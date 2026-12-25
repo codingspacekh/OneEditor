@@ -187,7 +187,7 @@ describe('GT1 textBox with spacing', () => {
     const o = s.editor.store.get().history.present.layers[0]!.objects[0]!;
     expect(o.stroke!.width).toBe(4);
     expect((screen.getByLabelText('Outline width in points') as HTMLInputElement).value).toBe(
-      '3.0',
+      '3.00',
     );
   });
 

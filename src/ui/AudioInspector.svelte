@@ -10,6 +10,7 @@
     removeVolumeChange,
     setAudioFades,
     setAudioVolume,
+    setDuckUnder,
     setDucking,
     setSoundSpeed,
     setVolumeChange,
@@ -169,7 +170,28 @@
         Lower under voiceover (−6 dB)
       </label>
     </div>
-    <p class="hint">Makes the voiceover easier to hear over the music.</p>
+    {#if item.duck}
+      <!-- SG46: an interview's speech is in the clip itself, not on the voiceover track. -->
+      <div class="prop-row">
+        <span class="prop-label">Lower under</span>
+        <select
+          aria-label="Lower under"
+          value={item.duckUnder ?? 'voiceover'}
+          onchange={(e) =>
+            (actionError = app.edit(
+              setDuckUnder(item.id, e.currentTarget.value as 'voiceover' | 'clips' | 'both'),
+            ))}
+        >
+          <option value="voiceover">The voiceover</option>
+          <option value="clips">The clips’ own sound</option>
+          <option value="both">Both</option>
+        </select>
+      </div>
+    {/if}
+    <p class="hint">
+      Makes the voiceover easier to hear over the music. Choose the clips’ own sound when the
+      speaker is in the video (an interview).
+    </p>
   {/if}
 </section>
 

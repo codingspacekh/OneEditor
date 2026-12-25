@@ -153,12 +153,19 @@ export function menuActions(app: App): Record<MenuAction, () => unknown> {
     pixelGrid: () => {
       animUi.pixelGrid = !animUi.pixelGrid;
     },
+    /** SG69: View ▸ Safe Zones in the drawing mode showing (from another mode: Graphics). */
+    safeZones: () => {
+      if (!inDrawing()) ui.mode = 'Graphics';
+      animUi.safeZones = !animUi.safeZones;
+    },
     /** AN2: View ▸ Rulers, Grid and Snap in Animation and Graphics mode. */
     rulers: () => (inDrawing() ? drawing().toggleRulers() : undefined),
     grid: () => (inDrawing() ? drawing().toggleGrid() : undefined),
     snap: () => (inDrawing() ? drawing().toggleSnap() : undefined),
     /** GV7 (M19): View ▸ Outline in Animation and Graphics mode. */
     outline: () => (inDrawing() ? drawing().toggleOutline() : undefined),
+    /** SG57: Edit ▸ Paste in Place, in the drawing mode showing. */
+    pasteInPlace: () => (inDrawing() ? drawing().pasteInPlace() : undefined),
     newAnimation: () => {
       ui.mode = 'Animation';
       return a.newAnimation();
@@ -176,6 +183,15 @@ export function menuActions(app: App): Record<MenuAction, () => unknown> {
       ui.audioExport = true;
     },
     package: () => (inDrawing() ? drawing().packageAnimation() : app.packageProject()),
+    /** SG45: subtitles belong to the video project: Video mode is shown first. */
+    importSubtitles: () => {
+      ui.mode = 'Video';
+      return app.importSubtitles();
+    },
+    exportSubtitles: () => {
+      ui.mode = 'Video';
+      return app.exportSubtitles();
+    },
     undo: () => (inDrawing() ? drawing().undo() : audio() ? app.audio.undo() : app.undo()),
     redo: () => (inDrawing() ? drawing().redo() : audio() ? app.audio.redo() : app.redo()),
     learnInspect: () => openLearn('inspect'),

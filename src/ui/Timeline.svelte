@@ -149,6 +149,8 @@
 
   /** V20: the file's name, and its picture (a still itself, or a video's thumbnail). */
   function overlayLook(item: OverlayItem): { name: string; image?: string } {
+    // SG86: a sound wave has no file: it is named after its track.
+    if (item.type === 'wave') return { name: `Sound wave (${AUDIO_TRACK_NAMES[item.track]})` };
     const asset = project.media.find((m) => m.id === item.assetId);
     if (!asset) return { name: 'Missing file' };
     const thumb = item.type === 'image' ? asset.path : $store.assets[item.assetId]?.thumbPath;
@@ -361,6 +363,12 @@
           <div class="tn">Over the video</div>
           <div class="ts" title="A logo, or a picture-in-picture">Logo · PiP</div>
         </div>
+        <button
+          class="add-wave"
+          aria-label="Add a sound wave over the video"
+          title="A moving sound wave of the voiceover (or music) at the playhead: an audiogram"
+          onclick={() => app.addSoundWave()}>+ Wave</button
+        >
       </div>
       <div class="th video">
         <span class="dot"></span>
@@ -672,6 +680,14 @@
   .th.overlay,
   .overlay-lane {
     height: calc(34px * var(--rows));
+  }
+  /* SG86: Over the video ▸ Sound wave. */
+  .add-wave {
+    margin-left: auto;
+    flex: none;
+    font-size: 10.5px;
+    padding: 1px 5px;
+    min-height: 0;
   }
   .th.overlay .tn,
   .th.overlay .ts {

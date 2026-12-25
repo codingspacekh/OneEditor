@@ -68,6 +68,9 @@ export function menuTemplate(
         item('Export Audio…', 'CmdOrCtrl+Shift+E', 'exportAudio'),
         item('Export Animation…', '', 'exportAnimation'),
         item('Export Image…', '', 'exportImage'),
+        // SG45: subtitles from and to SRT or VTT files (for a video site).
+        item('Import Subtitles…', '', 'importSubtitles'),
+        item('Export Subtitles…', '', 'exportSubtitles'),
         item('Package Project…', 'CmdOrCtrl+Shift+P', 'package'),
         { type: 'separator' },
         item('Candidate Details…', '', 'candidate'),
@@ -85,6 +88,12 @@ export function menuTemplate(
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
+        // SG57: the drawing modes' Paste in Place, where a student looks for it. The page keeps
+        // Ctrl+Shift+V (not registered here), so in a text box it still pastes the words.
+        {
+          ...item('Paste in Place', 'CmdOrCtrl+Shift+V', 'pasteInPlace'),
+          registerAccelerator: false,
+        },
         item('Select All', 'CmdOrCtrl+A', 'selectAll'),
         // Settings…: on a Mac in the app menu, as Mac apps have it.
         ...(mac
@@ -207,6 +216,8 @@ export function menuTemplate(
         item('Outline', mac ? 'Cmd+Y' : 'Ctrl+Shift+Y', 'outline'),
         // GB1 (M21): Graphics mode's lines between the pixels from 800 %.
         item('Pixel Grid', '', 'pixelGrid'),
+        // SG69: a phone video cover's safe zones (TikTok, Reels, Shorts), never exported.
+        item('Safe Zones', '', 'safeZones'),
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

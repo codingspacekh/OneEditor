@@ -193,6 +193,15 @@
           },
         ]
       : []),
+    // SG69: View ▸ Safe zones for a phone video's cover (TikTok, Reels, Shorts).
+    {
+      label: 'Safe zones',
+      icon: 'grid' as IconName,
+      on: animUi.safeZones,
+      title:
+        'Safe zones for a phone video (TikTok, Reels, Shorts): the shaded parts are covered by the apps’ buttons and captions. Never exported.',
+      flip: () => (animUi.safeZones = !animUi.safeZones),
+    },
   ]);
 </script>
 

@@ -3,7 +3,7 @@
   // guides, selection handles and the drawing tools. Every drag shows its result live and is
   // applied as one undo step when the pointer is let go.
   import type { App } from '../../app/app.ts';
-  import { graphicOf } from '../../core/graphics/document.ts';
+  import { bleedPx, graphicOf } from '../../core/graphics/document.ts';
   import { editorOf } from './editor.ts';
   import { drawStage, type StageCanvas } from '../../core/animation/draw.ts';
   import { withLayers } from '../../adapters/canvas/layers.ts';
@@ -45,6 +45,7 @@
   import { previewEnvelope, shapedOnStage } from './envelope-handles.ts';
   import SelectionHandles from './SelectionHandles.svelte';
   import StageGuides from './StageGuides.svelte';
+  import StagePrintGuides from './StagePrintGuides.svelte';
   import StageRulers from './StageRulers.svelte';
   import PixelOverlay from '../graphics/PixelOverlay.svelte';
   import { pixelToolOf, type PixelPointer, type StageView } from '../graphics/pixel-pointer.ts';
@@ -356,21 +357,49 @@
     return { x: p.x + r.dx, y: p.y + r.dy };
   }
   // ---- the drag ----
+  /** SG52: the pointer event that started the drag under way (where it ends if nothing moved). */
+  let pressed: PointerEvent | null = null;
+  /** SG52: ends the drag under way, at the last place it was seen (none: null). */
+  let endDrag: (() => void) | null = null;
+
+  /**
+   * Follows a drag until the button is let go. SG52: robust when the app is busy (just after many
+   * Heal clicks on a big photo) and events come late or are lost: a release that never came (a
+   * move with no button held, the pointer cancelled, or a new press) ends the drag where it was
+   * last seen, so a new press never carries on the old drag (no band painted from the old place
+   * to the new one); the release's own place is the end (not the last move seen).
+   */
   function track(move: (e: PointerEvent) => void, up: (e: PointerEvent) => void): void {
-    const onMove = (e: PointerEvent) => move(e);
-    const onUp = (e: PointerEvent) => {
+    endDrag?.();
+    let last: PointerEvent | null = pressed;
+    const end = (e: PointerEvent | null) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      up(e);
+      window.removeEventListener('pointercancel', onCancel);
+      endDrag = null;
+      if (e) up(e);
       drag = null;
       animUi.snapped = null;
     };
+    const onMove = (e: PointerEvent) => {
+      // A mouse moved with no button held: the release was missed.
+      if (e.pointerType === 'mouse' && e.buttons === 0) return end(last ?? e);
+      last = e;
+      move(e);
+    };
+    const onUp = (e: PointerEvent) => end(e);
+    const onCancel = () => end(last);
+    endDrag = () => end(last);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
   }
 
   function onpointerdown(e: PointerEvent): void {
     if (e.button !== 0) return;
+    // SG52: a drag whose release was lost ends where it was, before this press starts anything.
+    endDrag?.();
+    pressed = e;
     // 2026-11-18: looking through the camera is a preview; nothing is edited meanwhile.
     if (lookingThrough) return;
     const tool = $store.tool;
@@ -980,6 +1009,12 @@
           </defs>
           <rect width={stage.width} height={stage.height} fill="url(#grid)" />
         {/if}
+        <!-- SG54, SG69: the trim line of a print with a bleed, and a phone cover's safe zones. -->
+        <StagePrintGuides
+          {stage}
+          bleed={editor.still ? bleedPx($store.history.present) : 0}
+          zones={animUi.safeZones}
+        />
         <StageGuides
           guides={doc.guides}
           {stage}

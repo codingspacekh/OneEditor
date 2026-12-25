@@ -9,7 +9,16 @@ import {
 } from '../core/model/overlay.ts';
 import type { Seconds } from '../core/model/time.ts';
 import { mainTrackDuration, MIN_DURATION } from '../core/model/timeline.ts';
-import type { Id, OverlayItem, OverlayPlacement, Project } from '../core/model/types.ts';
+import type {
+  AudioTrackIndex,
+  Id,
+  OverlayItem,
+  OverlayMove,
+  OverlayPlacement,
+  Project,
+} from '../core/model/types.ts';
+import { newId } from '../core/model/factory.ts';
+import { fadeGroup, lengthenGroup, setGrouped, shiftGroup } from '../core/model/group.ts';
 import type { Command } from './history.ts';
 
 const GONE = 'This item could not be found. It may already have been deleted.';
@@ -18,10 +27,13 @@ export function addOverlayItem(item: OverlayItem): Command {
   return {
     label: 'Add over the video',
     apply: (p) => {
-      const asset = p.media.find((m) => m.id === item.assetId);
-      if (!asset) throw new EditError('Import the file into the media bin first.');
-      if (asset.kind !== item.type) {
-        throw new EditError('Only a picture or a video can go over the video.');
+      // SG86: a sound wave is drawn from an audio track, not from a file.
+      if (item.type !== 'wave') {
+        const asset = p.media.find((m) => m.id === item.assetId);
+        if (!asset) throw new EditError('Import the file into the media bin first.');
+        if (asset.kind !== item.type) {
+          throw new EditError('Only a picture or a video can go over the video.');
+        }
       }
       const track = p.timeline.overlay ?? [];
       return withOverlay(p, [...track, fitOverlay(track, validateOverlay(item))]);
@@ -35,7 +47,10 @@ export function moveOverlayItem(id: Id, start: Seconds): Command {
     label: 'Move',
     apply: (p) => {
       if (!(start >= 0)) throw new EditError('It cannot start before 0.00 s.');
-      return updateOverlay(p, id, (item) => ({ ...item, start }));
+      // SG87: in a group, the whole group moves.
+      const item = (p.timeline.overlay ?? []).find((o) => o.id === id);
+      if (item?.group) return shiftGroup(p, item.group, start - item.start);
+      return updateOverlay(p, id, (o) => ({ ...o, start }));
     },
   };
 }
@@ -44,13 +59,15 @@ export function moveOverlayItem(id: Id, start: Seconds): Command {
 export function setOverlayDuration(id: Id, duration: Seconds): Command {
   return {
     label: 'Change duration',
-    apply: (p) =>
-      updateOverlay(p, id, (item) => {
-        if (item.type === 'video') {
-          throw new EditError('Use trim to change the length of a video over the video.');
-        }
-        return { ...item, duration };
-      }),
+    apply: (p) => {
+      const item = (p.timeline.overlay ?? []).find((o) => o.id === id);
+      if (item?.type === 'video') {
+        throw new EditError('Use trim to change the length of a video over the video.');
+      }
+      // SG87: in a group, every item shows as much longer (or shorter).
+      if (item?.group) return lengthenGroup(p, item.group, duration - item.duration);
+      return updateOverlay(p, id, (o) => ({ ...o, duration }));
+    },
   };
 }
 
@@ -74,7 +91,70 @@ export function trimOverlay(id: Id, range: { in: Seconds; out: Seconds }): Comma
 export function setOverlayPlacement(id: Id, change: Partial<OverlayPlacement>): Command {
   return {
     label: 'Change place and size',
-    apply: (p) => updateOverlay(p, id, (item) => ({ ...item, ...change })),
+    apply: (p) =>
+      updateOverlay(p, id, (item) => {
+        const next = { ...item, ...change };
+        // SG83: not moved is not saved (so older versions open the project as before).
+        if (next.right === 0) delete next.right;
+        if (next.down === 0) delete next.down;
+        return next;
+      }),
+  };
+}
+
+/**
+ * SG49: how it comes in and goes out (null: it just appears or goes) and how long that takes.
+ * Unused settings are not saved.
+ */
+export function setOverlayMotion(
+  id: Id,
+  change: {
+    entrance?: OverlayMove | null;
+    exit?: OverlayMove | null;
+    moveSeconds?: Seconds;
+  },
+): Command {
+  return {
+    label: 'Change movement',
+    apply: (p) =>
+      updateOverlay(p, id, (item) => {
+        const next = { ...item };
+        for (const key of ['entrance', 'exit', 'moveSeconds'] as const) {
+          if (!(key in change)) continue;
+          const value = change[key];
+          delete next[key];
+          if (value !== null && value !== undefined) Object.assign(next, { [key]: value });
+        }
+        if (!next.entrance && !next.exit) delete next.moveSeconds;
+        return next;
+      }),
+  };
+}
+
+/** SG86: which audio track a sound wave draws, and its colour. */
+export function setSoundWave(
+  id: Id,
+  change: { track?: AudioTrackIndex; colour?: string },
+): Command {
+  return {
+    label: 'Change sound wave',
+    apply: (p) =>
+      updateOverlay(p, id, (item) => {
+        if (item.type !== 'wave')
+          throw new EditError('Only a sound wave has a track and a colour.');
+        return { ...item, ...change };
+      }),
+  };
+}
+
+/**
+ * SG87: moves, times and fades `other` with this one (a lower third's panel and its two lines),
+ * or no longer. Captions, subtitles and items over the video can be grouped.
+ */
+export function groupWith(id: Id, other: Id, together: boolean, group: Id = newId()): Command {
+  return {
+    label: together ? 'Group' : 'Ungroup',
+    apply: (p) => setGrouped(p, id, other, together, group),
   };
 }
 
@@ -102,8 +182,11 @@ export function setOverlayOpacity(id: Id, opacity: number): Command {
 export function setOverlayFades(id: Id, fades: { in: Seconds; out: Seconds }): Command {
   return {
     label: 'Change fade',
-    apply: (p) =>
-      updateOverlay(p, id, (item) => {
+    apply: (p) => {
+      // SG87: in a group, every item fades the same.
+      const group = (p.timeline.overlay ?? []).find((o) => o.id === id)?.group;
+      if (group) return fadeGroup(p, group, fades);
+      return updateOverlay(p, id, (item) => {
         const next = { ...item };
         delete next.fadeIn;
         delete next.fadeOut;
@@ -112,7 +195,8 @@ export function setOverlayFades(id: Id, fades: { in: Seconds; out: Seconds }): C
           ...(fades.in !== 0 ? { fadeIn: fades.in } : {}),
           ...(fades.out !== 0 ? { fadeOut: fades.out } : {}),
         };
-      }),
+      });
+    },
   };
 }
 
@@ -141,7 +225,7 @@ export function showOverlayForWholeVideo(id: Id): Command {
       const length = mainTrackDuration(p.timeline.main);
       if (length < MIN_DURATION) throw new EditError('Add a clip to the timeline first.');
       return updateOverlay(p, id, (item) => {
-        if (item.type !== 'image') {
+        if (item.type === 'video') {
           throw new EditError('A video over the video plays for its own length. Trim it instead.');
         }
         return { ...item, start: 0, duration: length };

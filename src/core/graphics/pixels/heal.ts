@@ -376,3 +376,76 @@ export function healedSource(healed: Healed): PixelSource {
     },
   };
 }
+
+// ---- SG53: spot heal: the source found round the spot ----
+
+/**
+ * SG53: where a spot heal copies from, for a stroke over `area` (image px): looked for round it,
+ * in 16 directions at two distances, inside `within` (the layer, or the image), as Photoshop's
+ * spot healing brush. The best place is the one whose surroundings look most like the spot's
+ * (the same side of an edge, the same tone) and whose inside is as plain as its surroundings (no
+ * other speck, scratch or edge in it): each a sum of colour differences, read a few px apart on
+ * a big stroke. Null when there is no room round the spot.
+ */
+export function spotOffset(
+  source: PixelSource,
+  area: { x: number; y: number; width: number; height: number },
+  within: { x: number; y: number; width: number; height: number },
+): { dx: number; dy: number } | null {
+  const size = Math.max(area.width, area.height);
+  const margin = Math.max(2, Math.round(size / 4));
+  const step = Math.max(1, Math.floor(size / 24));
+  const c = source.channels;
+  const px = new Uint8ClampedArray(4);
+  const read = (x: number, y: number): readonly number[] => {
+    source.read(x, y, px, 0);
+    return c === 4 ? [px[0]!, px[1]!, px[2]!, px[3]!] : [px[0]!, px[0]!, px[0]!, 255];
+  };
+  const diff = (a: readonly number[], b: readonly number[]) =>
+    Math.abs(a[0]! - b[0]!) +
+    Math.abs(a[1]! - b[1]!) +
+    Math.abs(a[2]! - b[2]!) +
+    Math.abs(a[3]! - b[3]!);
+  // The ring round the area (margin px wide) and the area itself, as offsets from its corner.
+  const ring: [number, number][] = [];
+  const inside: [number, number][] = [];
+  for (let y = -margin; y < area.height + margin; y += step)
+    for (let x = -margin; x < area.width + margin; x += step) {
+      const isIn = x >= 0 && y >= 0 && x < area.width && y < area.height;
+      (isIn ? inside : ring).push([x, y]);
+    }
+  const around = ring.map(([x, y]) => read(area.x + x, area.y + y));
+  const fits = (x: number, y: number) =>
+    x - margin >= within.x &&
+    y - margin >= within.y &&
+    x + area.width + margin <= within.x + within.width &&
+    y + area.height + margin <= within.y + within.height;
+  let best: { dx: number; dy: number; score: number } | null = null;
+  for (const reach of [1.2, 1.9])
+    for (let k = 0; k < 16; k++) {
+      const angle = (k * Math.PI) / 8;
+      const d = reach * (size + margin);
+      const dx = Math.round(Math.cos(angle) * d);
+      const dy = Math.round(Math.sin(angle) * d);
+      const [sx, sy] = [area.x + dx, area.y + dy];
+      if (!fits(sx, sy)) continue;
+      // Its surroundings against the spot's: the same side of an edge, the same tone.
+      let score = 0;
+      const own: number[][] = [];
+      ring.forEach(([x, y], i) => {
+        const p = read(sx + x, sy + y);
+        own.push([...p]);
+        score += diff(p, around[i]!);
+      });
+      score /= ring.length;
+      // Its inside against its own surroundings' mean: plain, with no speck or edge in it.
+      const mean = [0, 1, 2, 3].map((j) => own.reduce((sum, p) => sum + p[j]!, 0) / own.length);
+      let plain = 0;
+      for (const [x, y] of inside) plain += diff(read(sx + x, sy + y), mean);
+      score += (2 * plain) / Math.max(1, inside.length);
+      // Nearer is a little better (the light changes across a photo).
+      score += reach;
+      if (!best || score < best.score) best = { dx, dy, score };
+    }
+  return best ? { dx: best.dx, dy: best.dy } : null;
+}

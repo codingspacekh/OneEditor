@@ -133,7 +133,8 @@ describe('G1: combining keeps curves', () => {
       fill: red,
       rotation: 90,
     } as AnimObject;
-    const [both] = combineShapes([turned, box(90, -100, 20, 20)], 'union');
+    // SG63: the box reaches into the ellipse's top (a union of shapes apart is refused).
+    const [both] = combineShapes([turned, box(90, -80, 20, 20)], 'union');
     // The turned ellipse stands upright about its centre (100, 30): its top is at y = -70.
     expect(hitTest(both!, { x: 100, y: -60 })).toBe(true);
     expect(hitTest(both!, toStage(turned, { x: 5, y: 30 }))).toBe(true);

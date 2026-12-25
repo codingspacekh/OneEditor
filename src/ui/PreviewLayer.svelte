@@ -21,6 +21,8 @@
 
   const look = $derived(frame.look);
   const turn = $derived(frame.turn);
+  /** SG80: Crop to fill with pan & zoom: the picture is kept whole, as big as it covers the frame. */
+  const cover = $derived(frame.cover);
   const view = $derived(look?.view);
   // The point (x, y) of the picture goes to the middle of the screen, then it is enlarged.
   const transform = $derived(
@@ -42,8 +44,20 @@
   });
 </script>
 
+{#if look?.balance?.length}
+  <!-- SG50: the white balance's colour matrices, which the CSS filter points to. -->
+  <svg class="defs" aria-hidden="true">
+    <defs>
+      {#each look.balance as b (b.id)}
+        <filter id={b.id} color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values={b.values} />
+        </filter>
+      {/each}
+    </defs>
+  </svg>
+{/if}
 <div class="layer" style:filter={look?.filter || null}>
-  <div class="view" style:transform>
+  <div class="view" class:cover style:transform>
     {#if frame.kind === 'video'}
       <!-- The student's own clip in a live preview: a captions track does not apply here.
            The student's captions and subtitles are drawn on the canvas on top. -->
@@ -52,20 +66,20 @@
         bind:this={video}
         src={frame.src}
         preload="auto"
-        class:turned={turn}
-        style:object-fit={objectFit}
-        style:width={turn?.width}
-        style:height={turn?.height}
+        class:turned={turn || cover}
+        style:object-fit={cover ? 'fill' : objectFit}
+        style:width={cover?.width ?? turn?.width}
+        style:height={cover?.height ?? turn?.height}
         style:transform={turn?.transform}
       ></video>
     {:else if frame.kind === 'image'}
       <img
         src={frame.src}
         alt=""
-        class:turned={turn}
-        style:object-fit={objectFit}
-        style:width={turn?.width}
-        style:height={turn?.height}
+        class:turned={turn || cover}
+        style:object-fit={cover ? 'fill' : objectFit}
+        style:width={cover?.width ?? turn?.width}
+        style:height={cover?.height ?? turn?.height}
         style:transform={turn?.transform}
       />
     {:else if frame.kind === 'colour'}
@@ -98,6 +112,15 @@
   .fill {
     width: 100%;
     height: 100%;
+  }
+  /* SG80: the whole covering picture moves under the frame (the layer still cuts it off). */
+  .view.cover {
+    overflow: visible;
+  }
+  .defs {
+    position: absolute;
+    width: 0;
+    height: 0;
   }
   /* A quarter-turned box is larger than the frame one way: it keeps its size, centred. */
   .turned {

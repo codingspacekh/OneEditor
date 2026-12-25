@@ -14,8 +14,12 @@
     exportPixels,
     FORMAT_INFO,
     GRAPHIC_FORMATS,
+    imageOfArea,
     imageOfObjects,
     keepsTransparency,
+    parseValues,
+    parseWidths,
+    slicesOf,
     rememberedDepths,
     type ColourDepth,
     type ExportSize,
@@ -42,7 +46,21 @@
   let format: GraphicFormat = $state(animUi.graphicFormat);
   // The whole image unless the student chooses otherwise: a shape just drawn is still selected.
   let what: ExportWhat = $state('image');
-  let sizeBy: ExportSize['by'] = $state('canvas');
+  /** SG56: 'widths': several widths, one file each. */
+  let sizeBy: ExportSize['by'] | 'widths' = $state('canvas');
+  let widthsText = $state('1024, 512, 180, 48');
+  /** SG66: a part of the canvas (px), or the slices across and down. */
+  let area = $state({ x: 0, y: 0, width: doc.stage.width, height: doc.stage.height });
+  let across = $state(Math.max(2, Math.round(doc.stage.width / doc.stage.height)));
+  let down = $state(1);
+  /** SG68: the words the selected text takes, one file each. */
+  let valuesText = $state('1, 2, 3, 4');
+  const oneText = $derived(
+    selected === 1 &&
+      doc.layers.some((l) =>
+        l.objects.some((o) => o.id === opened.selection[0] && o.kind === 'text'),
+      ),
+  );
   let px = $state(doc.stage.width);
   let percent = $state(100);
   let printWidth = $state(10);
@@ -62,6 +80,8 @@
   let dither = $state(animUi.graphicDither);
   let transparent = $state(animUi.graphicTransparent);
   let tiff: TiffCompression = $state(animUi.graphicTiff);
+  /** SG54: a PDF's crop marks (in a margin round the page). */
+  let marks = $state(false);
 
   const DEPTH_NAMES: Record<ColourDepth, string> = {
     1: '1 bit a pixel: 2 colours (black and white)',
@@ -104,13 +124,49 @@
         return { by: 'canvas' };
     }
   });
+  /** SG56, SG66, SG68: how many files, and the lists typed (or why they cannot be). */
+  const several = $derived.by(() => {
+    try {
+      const widths = sizeBy === 'widths' ? parseWidths(widthsText) : [];
+      const values = what === 'values' ? parseValues(valuesText) : [];
+      const parts =
+        what === 'slices'
+          ? slicesOf(doc, across, down).length
+          : what === 'values'
+            ? values.length
+            : what === 'each'
+              ? selected
+              : 1;
+      return { widths, values, files: parts * Math.max(1, widths.length), error: null };
+    } catch (e) {
+      return {
+        widths: [],
+        values: [],
+        files: 0,
+        error: e instanceof EditError ? e.message : String(e),
+      };
+    }
+  });
   /** What one file will be, in pixels (for the selection: its own box), or why it cannot. */
   const result = $derived.by(() => {
     try {
-      const base = what === 'selection' && selected ? imageOfObjects(doc, opened.selection) : doc;
+      if (several.error) throw new EditError(several.error);
+      const base =
+        what === 'selection' && selected
+          ? imageOfObjects(doc, opened.selection)
+          : what === 'area'
+            ? imageOfArea(doc, area)
+            : what === 'slices'
+              ? slicesOf(doc, across, down)[0]!.doc
+              : doc;
+      // SG56: the first (largest typed first) of several widths stands for them.
+      const one: ExportSize =
+        sizeBy === 'widths' ? { by: 'width', px: several.widths[0] ?? 1 } : size;
+      for (const w of several.widths)
+        exportPixels(base.stage, settings.dpi, { by: 'width', px: w });
       // G11 (M19): a PDF's page, the image's printed size.
-      const page = format === 'pdf' ? pdfPageLabel(pdfPageSize(base, size), settings.units) : '';
-      return { ...exportPixels(base.stage, settings.dpi, size), page, error: null };
+      const page = format === 'pdf' ? pdfPageLabel(pdfPageSize(base, one), settings.units) : '';
+      return { ...exportPixels(base.stage, settings.dpi, one), page, error: null };
     } catch (e) {
       const error = e instanceof EditError ? e.message : String(e);
       return { width: 0, height: 0, dpi: 0, page: '', error };
@@ -151,8 +207,12 @@
     const made = await app.graphics.exportImage({
       format,
       what,
-      size,
+      ...(sizeBy === 'widths' ? { widths: several.widths } : { size }),
+      ...(what === 'area' ? { area } : {}),
+      ...(what === 'slices' ? { slices: { across, down } } : {}),
+      ...(what === 'values' ? { values: several.values } : {}),
       ...(format === 'jpg' ? { quality, background } : {}),
+      ...(format === 'pdf' && marks ? { cropMarks: true } : {}),
       ...(isBitmap
         ? {
             depth,
@@ -197,8 +257,58 @@
       <option value="each" disabled={!selected}
         >Each selected object in a file of its own (named after it)</option
       >
+      <!-- SG66: a box of the canvas, or the canvas cut into slices (a carousel's slides). -->
+      <option value="area">A part of the canvas</option>
+      <option value="slices">Slices of the canvas (one file each)</option>
+      <!-- SG68: one design, a file for each of several words (Step_1 … Step_4). -->
+      <option value="values" disabled={!oneText}
+        >The selected text with different words (one file each)</option
+      >
     </select>
   </div>
+  {#if what === 'area'}
+    <div class="field">
+      <span class="label">Part</span>
+      <div class="row">
+        <label class="unit" for="export-left">Left</label>
+        <input id="export-left" type="number" min="0" step="1" bind:value={area.x} />
+        <label class="unit" for="export-top">Top</label>
+        <input id="export-top" type="number" min="0" step="1" bind:value={area.y} />
+      </div>
+    </div>
+    <div class="field">
+      <span class="label"></span>
+      <div class="row">
+        <label class="unit" for="export-part-w">Part width</label>
+        <input id="export-part-w" type="number" min="1" step="1" bind:value={area.width} />
+        <label class="unit" for="export-part-h">Part height</label>
+        <input id="export-part-h" type="number" min="1" step="1" bind:value={area.height} />
+        <span class="unit">px</span>
+      </div>
+    </div>
+  {:else if what === 'slices'}
+    <div class="field">
+      <span class="label">Slices</span>
+      <div class="row">
+        <label class="unit" for="export-across">Across</label>
+        <input id="export-across" type="number" min="1" step="1" bind:value={across} />
+        <label class="unit" for="export-down">Down</label>
+        <input id="export-down" type="number" min="1" step="1" bind:value={down} />
+      </div>
+    </div>
+    <p class="hint">
+      Named after the image and their place: left to right, then down (Carousel_1).
+    </p>
+  {:else if what === 'values'}
+    <div class="field">
+      <label for="export-values">Words</label>
+      <textarea id="export-values" rows="2" bind:value={valuesText}></textarea>
+    </div>
+    <p class="hint">
+      The selected text takes each in turn, one file each, named after the image and the words
+      (Step_1). One a line, or with commas between. The image itself does not change.
+    </p>
+  {/if}
 
   <div class="field">
     <label for="export-size">Size</label>
@@ -208,8 +318,19 @@
       <option value="height">A height in pixels</option>
       <option value="percent">A percentage</option>
       <option value="print">A printed width at a resolution</option>
+      <!-- SG56: an app icon at 1024, 512, 180 and 48 px in one go. -->
+      <option value="widths">Several widths (one file each)</option>
     </select>
   </div>
+  {#if sizeBy === 'widths'}
+    <div class="field">
+      <label for="export-widths">Widths</label>
+      <div class="row">
+        <input id="export-widths" type="text" bind:value={widthsText} />
+        <span class="unit">px, commas between</span>
+      </div>
+    </div>
+  {/if}
   {#if sizeBy === 'width' || sizeBy === 'height'}
     <div class="field">
       <label for="export-px">{sizeBy === 'width' ? 'Width' : 'Height'}</label>
@@ -324,6 +445,15 @@
     {/if}
   {/if}
 
+  {#if format === 'pdf'}
+    <!-- SG54: marks where the printer cuts the page, outside the bleed. -->
+    <label class="check">
+      <input type="checkbox" bind:checked={marks} /> Crop marks{settings.bleedMm
+        ? ` (the bleed: ${settings.bleedMm} mm)`
+        : ''}
+    </label>
+  {/if}
+
   {#if format === 'jpg'}
     <div class="field">
       <label for="export-quality">Quality</label>
@@ -351,6 +481,13 @@
   <p class="made" aria-live="polite">
     {#if result.error}
       <span class="error">{result.error}</span>
+    {:else if several.files > 1 && what !== 'each'}
+      <!-- SG56, SG66, SG68: several files, into a folder. -->
+      {several.files} files into a folder you choose{sizeBy === 'widths'
+        ? `, ${several.widths.join(', ')} px wide`
+        : format === 'svg' || format === 'pdf'
+          ? ''
+          : `, each ${result.width} × ${result.height} px`}.
     {:else if format === 'pdf'}
       Vector shapes on {what === 'each' ? 'pages' : `a ${result.page} page`}, no margins: prints at
       exactly that size.
@@ -419,9 +556,18 @@
     gap: 6px;
     margin-bottom: 6px;
   }
-  .field label {
+  .field label,
+  .field .label {
     color: var(--tx-2);
     font-size: 12px;
+  }
+  .field textarea {
+    width: 100%;
+    font: inherit;
+    font-size: 12px;
+  }
+  .row input[type='text'] {
+    flex: 1;
   }
   select {
     width: 100%;

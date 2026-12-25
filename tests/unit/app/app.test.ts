@@ -337,7 +337,7 @@ describe('M4 app use cases', () => {
       const { app, state, project, clipId } = await withClip();
       const before = project();
       expect(app.edit(trimClip(clipId, { in: 0, out: 25 }))).toMatch(/end of the clip/i);
-      expect(app.edit(setClipSpeed(clipId, 9))).toMatch(/between 0\.25× and 4×/);
+      expect(app.edit(setClipSpeed(clipId, 20))).toMatch(/between 0\.25× and 4×/);
       expect(project()).toBe(before);
       expect(state().message).toBeNull();
     });

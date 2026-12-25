@@ -20,7 +20,17 @@ export function createElectronPageAssets(
     soundDataUrl: (path) => unwrap(api.invoke('page:sound', path)),
     openTest: async (html, title, width, height) =>
       void (await unwrap(api.invoke('page:test', html, title, width, height))),
-    svgToPdf: (svg, page) => unwrap(api.invoke('page:pdf', svg, page.width, page.height)),
+    svgToPdf: (svg, page, print) =>
+      unwrap(
+        api.invoke(
+          'page:pdf',
+          svg,
+          page.width,
+          page.height,
+          print?.bleed ?? 0,
+          print?.marks ?? false,
+        ),
+      ),
     async fontDataUrl(file) {
       const url = fontUrls[file];
       if (!url) throw new EditError(`${file} is not one of the fonts that come with OneEditor.`);

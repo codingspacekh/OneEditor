@@ -152,6 +152,14 @@
         </button>
         <button
           class="tool"
+          aria-label="Add voiceover"
+          title="Add a voiceover at the current point (the playhead), on the voiceover track"
+          onclick={() => app.addVoiceover()}
+        >
+          <Icon name="mic" /><span class="long">Voiceover</span><span class="short">Voice</span>
+        </button>
+        <button
+          class="tool"
           aria-label="Sound effects"
           title="Built-in sound effects: add one at the playhead"
           onclick={() => (ui.soundEffects = true)}

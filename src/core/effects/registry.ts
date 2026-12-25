@@ -17,7 +17,7 @@ import { amplify, fadeIn, fadeOut, normalise } from './audio/volume.ts';
 import { TRANSITION_LIST } from './transitions/transitions.ts';
 import type { AudioEffectDef, Described, EffectDef, Params, TransitionDef } from './types.ts';
 import { blur, invert, sharpen } from './video/blur.ts';
-import { colour } from './video/colour.ts';
+import { balanceGains, balanceId, colour } from './video/colour.ts';
 import { blackWhite, cyan, sepia } from './video/tones.ts';
 
 export const EFFECTS: readonly EffectDef[] = [
@@ -105,4 +105,25 @@ export function previewFilter(effects: readonly EffectInstance[]): string {
     })
     .filter(Boolean)
     .join(' ');
+}
+
+/**
+ * SG50: the colour matrices the preview's CSS filters point to (url(#id)), one per colour
+ * correction with a white balance: an SVG feColorMatrix's values for each.
+ */
+export function whiteBalance(effects: readonly EffectInstance[]): { id: string; values: string }[] {
+  return effects.flatMap((e) => {
+    if (e.effectId !== colour.id) return [];
+    const warmth = e.params.warmth ?? 0;
+    const tint = e.params.tint ?? 0;
+    const gains = balanceGains(warmth, tint);
+    if (!gains) return [];
+    const { r, g, b } = gains;
+    return [
+      {
+        id: balanceId(warmth, tint),
+        values: `${r} 0 0 0 0 0 ${g} 0 0 0 0 0 ${b} 0 0 0 0 0 1 0`,
+      },
+    ];
+  });
 }

@@ -135,7 +135,8 @@ describe('the tool strip in families', () => {
     const names = within(screen.getByRole('menu', { name: 'View options' }))
       .getAllByRole('menuitemcheckbox')
       .map((i) => i.textContent!.replace(/[✓\s]+$/, '').trim());
-    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view', 'Pixel grid']);
+    // SG69: and the safe zones of a phone video's cover.
+    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view', 'Pixel grid', 'Safe zones']);
   });
 
   it('AN2 the grid spacing is typed in View options; the grid is then shown', async () => {
@@ -157,7 +158,7 @@ describe('the tool strip in families', () => {
     spacing.dispatchEvent(home);
     expect(home.defaultPrevented).toBe(false);
     await fireEvent.keyDown(spacing, { key: 'ArrowUp' });
-    expect(document.activeElement?.textContent).toMatch(/Outline view/);
+    expect(document.activeElement?.textContent).toMatch(/Safe zones/);
     await fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(spacing);
   });
@@ -177,6 +178,6 @@ describe('the tool strip in families', () => {
     const names = within(screen.getByRole('menu', { name: 'View options' }))
       .getAllByRole('menuitemcheckbox')
       .map((i) => i.textContent!.replace(/[✓\s]+$/, '').trim());
-    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view']);
+    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view', 'Safe zones']);
   });
 });

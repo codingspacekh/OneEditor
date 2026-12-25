@@ -25,13 +25,20 @@ import {
   exportPixels,
   FORMAT_INFO,
   imageOfObjects,
+  imageOfArea,
   imagesOfEach,
   imagesOfLayers,
   jpegQuality,
+  MAX_EXPORT_FILES,
+  slicesOf,
   svgDimensions,
+  valueName,
+  withWords,
+  type ExportSize,
   type GraphicExportOptions,
 } from '../../core/graphics/export.ts';
-import { pdfPageLabel, pdfPageSize } from '../../core/graphics/pdf.ts';
+import { fontOf } from '../../core/animation/draw.ts';
+import { pdfBleed, pdfPageLabel, pdfPageSize } from '../../core/graphics/pdf.ts';
 import { jpegWithDpi, pngWithDpi } from '../../core/image/dpi.ts';
 import { stateAt } from '../../core/animation/state.ts';
 import { createPicture } from '../../core/animation/factory.ts';
@@ -92,7 +99,9 @@ export function graphicActions(
       // G11 (M19): the same SVG, printed by the main process on a page of its printed size.
       const page = pdfPageSize(doc, options.size);
       const { svg, missing } = await svgDocument(ctx, doc, 0, svgDimensions(doc, options.size));
-      return { bytes: await ctx.services.pageAssets.svgToPdf(svg, page), size, missing };
+      // SG54: with its bleed (a trim box) and crop marks if asked.
+      const print = { bleed: pdfBleed(doc, page), marks: options.cropMarks === true };
+      return { bytes: await ctx.services.pageAssets.svgToPdf(svg, page, print), size, missing };
     }
     if (options.format === 'jpg') {
       const jpeg = await renderer.renderJpeg(doc, {
@@ -125,6 +134,31 @@ export function graphicActions(
       size,
       missing: [],
     };
+  }
+
+  /**
+   * SG68: the image once for each word, the selected text (one only) taking each in turn, its
+   * box measured in its own font; named after the image and the word (Step_1).
+   */
+  async function eachValue(
+    doc: AnimationDoc,
+    ids: readonly string[],
+    values: readonly string[],
+    base: string,
+  ): Promise<{ name: string; doc: AnimationDoc }[]> {
+    const text = ids.length === 1 ? findObject(doc, ids[0]!)?.object : undefined;
+    if (text?.kind !== 'text')
+      throw new EditError('Select the one text whose words change from file to file.');
+    if (values.length === 0) throw new EditError('Type the words for each file.');
+    const font = fontOf(text);
+    const measure = await renderer.textWidths([font]);
+    const used = new Set<string>();
+    return values.map((value) => {
+      let name = `${base}_${valueName(value)}`;
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}_${valueName(value)} ${n}`;
+      used.add(name.toLowerCase());
+      return { name, doc: withWords(doc, text.id, value, (line) => measure(font, line)) };
+    });
   }
 
   /** "C:\\Photos\\Castle.jpg" is "c:/photos/castle.JPG": Windows and macOS do not mind case. */
@@ -212,27 +246,58 @@ export function graphicActions(
       const what = options.what ?? 'image';
       const ids = liveSelection();
       const info = FORMAT_INFO[options.format];
-      let parts: { name: string; doc: AnimationDoc }[];
+      let parts: { name: string; doc: AnimationDoc; size?: ExportSize }[];
       try {
         if ((what === 'selection' || what === 'each') && ids.length === 0)
           throw new EditError('Select the objects to export first, or export the whole image.');
         const single = ids.length === 1 ? findObject(doc, ids[0]!)?.object.name : undefined;
+        const base = ctx.fileBase();
         parts =
           what === 'each'
             ? imagesOfEach(doc, ids)
             : what === 'layers'
               ? imagesOfLayers(doc)
-              : [
-                  {
-                    name: what === 'selection' && single ? single : ctx.fileBase(),
-                    doc: what === 'selection' ? imageOfObjects(doc, ids) : doc,
-                  },
-                ];
+              : what === 'slices'
+                ? // SG66: a carousel's slides: Carousel_1, Carousel_2…
+                  slicesOf(doc, options.slices?.across ?? 2, options.slices?.down ?? 1).map(
+                    (p) => ({ name: `${base}_${p.name}`, doc: p.doc }),
+                  )
+                : what === 'values'
+                  ? // SG68: one design, a file for each word: Step_1 … Step_4.
+                    await eachValue(doc, ids, options.values ?? [], base)
+                  : [
+                      {
+                        name: what === 'selection' && single ? single : base,
+                        doc:
+                          what === 'selection'
+                            ? imageOfObjects(doc, ids)
+                            : what === 'area'
+                              ? imageOfArea(doc, options.area ?? { x: 0, y: 0, ...doc.stage })
+                              : doc,
+                      },
+                    ];
+        // SG56: each at several widths (an app icon at 1024, 512, 180 and 48 px): Icon_1024…
+        if (options.widths?.length) {
+          const widths = options.widths;
+          parts = parts.flatMap((p) =>
+            widths.map((w) => ({
+              name: `${p.name}_${w}`,
+              doc: p.doc,
+              size: { by: 'width', px: w } as const,
+            })),
+          );
+        }
+        if (parts.length > MAX_EXPORT_FILES)
+          throw new EditError(
+            `That would make ${parts.length} files: at most ${MAX_EXPORT_FILES} at once.`,
+          );
         // The sizes are checked before any save box.
-        for (const p of parts) exportPixels(p.doc.stage, graphicOf(doc).dpi, options.size);
+        for (const p of parts)
+          exportPixels(p.doc.stage, graphicOf(doc).dpi, p.size ?? options.size);
         // G11 (M19): and a PDF's page.
         if (options.format === 'pdf')
-          for (const p of parts) pdfPageSize({ ...p.doc, graphic: graphicOf(doc) }, options.size);
+          for (const p of parts)
+            pdfPageSize({ ...p.doc, graphic: graphicOf(doc) }, p.size ?? options.size);
         if (options.format === 'jpg') jpegQuality(options.quality);
         // M23: and a bitmap's colour depth and options.
         if (isBitmapFormat(options.format))
@@ -242,7 +307,7 @@ export function graphicActions(
         return null;
       }
       let outputs: string[];
-      if (what === 'each' || what === 'layers') {
+      if (what === 'each' || what === 'layers' || parts.length > 1) {
         const dir = await dialogs.chooseFolder(
           `Choose the folder for the ${parts.length} ${info.extension.toUpperCase()} files`,
         );
@@ -269,10 +334,13 @@ export function graphicActions(
       try {
         const missing = new Set<string>();
         let made = parts[0]
-          ? exportPixels(parts[0].doc.stage, graphicOf(doc).dpi, options.size)
+          ? exportPixels(parts[0].doc.stage, graphicOf(doc).dpi, parts[0].size ?? options.size)
           : null;
         for (const [i, p] of parts.entries()) {
-          const file = await fileOf({ ...p.doc, graphic: graphicOf(doc) }, options);
+          const file = await fileOf(
+            { ...p.doc, graphic: graphicOf(doc) },
+            { ...options, size: p.size ?? options.size },
+          );
           made = file.size;
           for (const m of file.missing) missing.add(m);
           if ('text' in file && file.text !== undefined) await files.write(outputs[i]!, file.text);

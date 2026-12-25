@@ -42,12 +42,16 @@ export function layoutText(
   const mx = frame.width * SAFE_MARGIN;
   const my = frame.height * SAFE_MARGIN;
   const [vertical, horizontal] = splitPosition(style.position);
-  const x =
+  const placedX =
     horizontal === 'left'
       ? mx
       : horizontal === 'right'
         ? frame.width - mx - width
         : (frame.width - width) / 2;
+  // SG47: moved right (or left) from its place, but never off the screen.
+  const x = style.right
+    ? Math.max(0, Math.min(frame.width - width, placedX + (frame.width * style.right) / 100))
+    : placedX;
   const placed =
     vertical === 'top'
       ? my

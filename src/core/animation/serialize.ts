@@ -2,12 +2,20 @@
 // file (X1) and the version upgrades of core/project/migrate.ts. D9 (M21): the same JSON is the
 // doc.json of a Graphics mode .mveg, where each pixel layer's bitmap and layer mask is a PNG beside
 // it in the zip (core/graphics/mveg.ts): in the JSON a raster is only its size and that file's name.
-import { isRaster, type Raster } from '../graphics/pixels/raster.ts';
+import { isRaster, type Bitmap, type Raster } from '../graphics/pixels/raster.ts';
 import { ProjectFileError } from '../model/errors.ts';
 import { migrate, type Migration, type ProjectDocument } from '../project/migrate.ts';
 import { fromProjectPath, toProjectPath } from '../project/paths.ts';
 import { isColour, isGradientColour, isStageBackground } from './rules.ts';
-import { BLEND_MODES, type AnimationDoc, type Layer, type ObjectKind } from './types.ts';
+import {
+  BLEND_MODES,
+  type AnimationDoc,
+  type Layer,
+  type ObjectKind,
+  type PixelContent,
+  type PixelOriginal,
+} from './types.ts';
+import { originalOf } from '../graphics/pixels/transform.ts';
 
 export const ANIMATION_SCHEMA = 5;
 export const ANIMATION_DAMAGED = 'This file is not a OneEditor animation, or it is damaged.';
@@ -35,6 +43,9 @@ export interface RasterRef {
   file: string;
 }
 
+/** SG59: a layer's original pixels are saved only while its bitmap is still the one made from them. */
+const kept = (p: PixelContent): boolean => p.original !== undefined && originalOf(p) !== undefined;
+
 /** D9: the PNGs of a document's pixel layers, as doc.json names them (by the layer's place). */
 export function pixelFiles(doc: AnimationDoc): { file: string; raster: Raster }[] {
   return doc.layers.flatMap((l, i) =>
@@ -43,6 +54,10 @@ export function pixelFiles(doc: AnimationDoc): { file: string; raster: Raster }[
           { file: `pixels/${i}.png`, raster: l.pixels.bitmap as Raster },
           ...(l.pixels.mask
             ? [{ file: `pixels/${i}-mask.png`, raster: l.pixels.mask as Raster }]
+            : []),
+          // SG59: the pixels as placed, kept to make new sizes from.
+          ...(kept(l.pixels)
+            ? [{ file: `pixels/${i}-original.png`, raster: l.pixels.original!.bitmap as Raster }]
             : []),
         ]
       : [],
@@ -61,6 +76,14 @@ export function serializeAnimation(doc: AnimationDoc): string {
             ...l.pixels,
             bitmap: refOf(l.pixels.bitmap, `pixels/${i}.png`),
             ...(l.pixels.mask ? { mask: refOf(l.pixels.mask, `pixels/${i}-mask.png`) } : {}),
+            ...(kept(l.pixels)
+              ? {
+                  original: {
+                    ...l.pixels.original!,
+                    bitmap: refOf(l.pixels.original!.bitmap, `pixels/${i}-original.png`),
+                  },
+                }
+              : {}),
           },
         }
       : l,
@@ -96,20 +119,33 @@ export function deserializeAnimation(
       throw new ProjectFileError(ANIMATION_DAMAGED);
     return raster;
   };
+  /**
+   * SG59: a layer's original pixels, when their PNG is there (a file saved again by a version
+   * before them keeps the reference but not the PNG: the layer opens without them).
+   */
+  const original = (o: PixelOriginal | undefined) => {
+    if (!o) return {};
+    const { width, height, file } = o.bitmap as unknown as RasterRef;
+    const raster = rasters?.(file);
+    return isRaster(raster, 4) && raster.width === width && raster.height === height
+      ? { original: { ...o, bitmap: raster as Bitmap } }
+      : {};
+  };
   return {
     ...doc,
-    layers: doc.layers.map((l) =>
-      l.pixels
-        ? {
-            ...l,
-            pixels: {
-              ...l.pixels,
-              bitmap: resolve(l.pixels.bitmap, 4),
-              ...(l.pixels.mask ? { mask: resolve(l.pixels.mask, 1) } : {}),
-            },
-          }
-        : l,
-    ),
+    layers: doc.layers.map((l) => {
+      if (!l.pixels) return l;
+      const { original: kept, ...pixels } = l.pixels;
+      return {
+        ...l,
+        pixels: {
+          ...pixels,
+          bitmap: resolve(l.pixels.bitmap, 4),
+          ...(l.pixels.mask ? { mask: resolve(l.pixels.mask, 1) } : {}),
+          ...original(kept),
+        },
+      };
+    }),
   } as AnimationDoc;
 }
 
@@ -336,6 +372,11 @@ function isAnimObject(o: Obj): boolean {
       return false;
     // G12 (M19): the outline's own opacity.
     if (!optional(o.stroke.opacity, isNumber)) return false;
+    // SG55: its ends and corners.
+    if (!optional(o.stroke.cap, (v) => ['butt', 'round', 'square'].includes(v as string)))
+      return false;
+    if (!optional(o.stroke.join, (v) => ['miter', 'round', 'bevel'].includes(v as string)))
+      return false;
   }
   // G12, G14, GV4 (M19): the fill's own opacity, effects, an envelope.
   if (!optional(o.fillOpacity, isNumber)) return false;
@@ -428,6 +469,16 @@ const isPixels = (p: unknown): boolean =>
   Number.isInteger(p.y) &&
   // M22: a preview's reduced copy is never kept.
   p.scale === undefined &&
+  // SG59: the pixels as placed, how they are placed, and the bitmap they made.
+  optional(
+    p.original,
+    (o) =>
+      isObject(o) &&
+      isRef(o.bitmap) &&
+      isObject(o.matrix) &&
+      ['a', 'b', 'c', 'd', 'e', 'f'].every((k) => Number.isFinite((o.matrix as Obj)[k])) &&
+      isString(o.made),
+  ) &&
   optional(
     p.mask,
     (m) =>
@@ -492,7 +543,9 @@ function isAnimation(doc: ProjectDocument): doc is ProjectDocument & AnimationDo
             isObject(v) &&
             has(v, ['width', 'height'], isNumber) &&
             ['cm', 'mm', 'in', 'pt'].includes((v as { units?: string }).units as string),
-        ))) &&
+        ) &&
+        // SG54: the bleed, in mm.
+        optional(doc.graphic.bleedMm, (v) => isNumber(v) && v >= 0))) &&
     isObject(guides) &&
     Array.isArray(guides.x) &&
     Array.isArray(guides.y) &&

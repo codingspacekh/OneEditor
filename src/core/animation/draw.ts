@@ -8,6 +8,7 @@ import { hasLetterSpacing, layoutText, lineHeightOf } from './text-layout.ts';
 import { bentForDrawing } from '../graphics/warp.ts';
 import { glyphsOf } from '../graphics/glyphs.ts';
 import { BASELINE, CAP_TOP } from '../graphics/text-path.ts';
+import { textDrop } from '../text/fonts.ts';
 import { flattenPath, isClosed, localOutline, outlineOf, pivotInBox, skewOf } from './geometry.ts';
 import { arcSweep } from '../graphics/bezier.ts';
 import { colourStops, radialCentre } from './gradient.ts';
@@ -342,18 +343,104 @@ function faded(ctx: StageCanvas, shown: number, percent: number | undefined, dra
 function applyStroke(ctx: StageCanvas, stroke: Stroke): void {
   ctx.strokeStyle = stroke.colour;
   ctx.lineWidth = stroke.width;
-  ctx.lineJoin = 'round';
+  // SG55: the ends and corners chosen; absent, as they always were.
+  ctx.lineJoin = stroke.join ?? 'round';
   const w = Math.max(1, stroke.width);
   if (stroke.dash === 'dashed') {
-    ctx.lineCap = 'butt';
+    ctx.lineCap = stroke.cap ?? 'butt';
     ctx.setLineDash([3 * w, 2 * w]);
   } else if (stroke.dash === 'dotted') {
-    ctx.lineCap = 'round';
+    // Flat dots would not show: a dot is round or square.
+    ctx.lineCap = stroke.cap === 'square' ? 'square' : 'round';
     ctx.setLineDash([0.01, 2 * w]);
   } else {
-    ctx.lineCap = 'round';
+    ctx.lineCap = stroke.cap ?? 'round';
     ctx.setLineDash([]);
   }
+}
+
+/** SG67: a small seeded random number source (the same numbers for the same seed). */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const hashOf = (text: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+
+/**
+ * SG67: a smooth wobble along a line `length` px long: knots every `wave` px, eased between, so
+ * the line drifts to and fro as a hand does (closed: it ends where it starts).
+ */
+function wobble(random: () => number, length: number, wave: number, closed: boolean) {
+  const count = Math.max(2, Math.round(length / wave));
+  const knots = Array.from({ length: count + 1 }, () => random() * 2 - 1);
+  if (closed) knots[count] = knots[0]!;
+  return (at: number): number => {
+    const t = (Math.max(0, Math.min(length, at)) / Math.max(length, 1e-9)) * count;
+    const i = Math.min(count - 1, Math.floor(t));
+    const f = (1 - Math.cos((t - i) * Math.PI)) / 2;
+    return knots[i]! * (1 - f) + knots[i + 1]! * f;
+  };
+}
+
+/**
+ * SG67: the outline (and a cut-out's holes) traced twice as wobbly lines, each its own way, as a
+ * marker pen goes over a line: the same for the same object every time it is drawn, on screen and
+ * in every export. Stroked once, so a see-through outline is not darker where the two cross.
+ */
+function traceRough(ctx: StageCanvas, o: AnimObject, width: number): void {
+  const ox = -o.width / 2;
+  const oy = -o.height / 2;
+  const rings: { points: { x: number; y: number }[]; closed: boolean }[] = [
+    { points: localOutline(o), closed: isClosed(o) },
+    ...(o.kind === 'path' ? (o.holes ?? []) : []).map((h) => ({
+      points: flattenPath(h, true),
+      closed: true,
+    })),
+  ];
+  const reach = Math.min(6, Math.max(1, width * 0.6));
+  const wave = Math.max(30, width * 10);
+  const step = Math.min(8, Math.max(3, width * 1.5));
+  ctx.beginPath();
+  for (let pass = 0; pass < 2; pass++)
+    rings.forEach((ring, r) => {
+      const random = seeded(hashOf(`${o.id}:${pass}:${r}`));
+      const pts = ring.closed ? [...ring.points, ring.points[0]!] : ring.points;
+      if (pts.length < 2) return;
+      let length = 0;
+      for (let i = 1; i < pts.length; i++)
+        length += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+      const dx = wobble(random, length, wave, ring.closed);
+      const dy = wobble(random, length, wave, ring.closed);
+      let along = 0;
+      const put = (x: number, y: number, first: boolean) => {
+        const px = ox + x + dx(along) * reach;
+        const py = oy + y + dy(along) * reach;
+        if (first) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      };
+      put(pts[0]!.x, pts[0]!.y, true);
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1]!;
+        const b = pts[i]!;
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const parts = Math.max(1, Math.ceil(len / step));
+        for (let k = 1; k <= parts; k++) {
+          along += len / parts;
+          put(a.x + ((b.x - a.x) * k) / parts, a.y + ((b.y - a.y) * k) / parts, false);
+        }
+      }
+    });
 }
 
 /** A rectangle with rounded corners, centred on (0, 0). */
@@ -508,8 +595,9 @@ function drawCurvedText(ctx: StageCanvas, t: TextObject, shown: number, options:
   const widthOf = (s: string) =>
     ctx.measureText ? ctx.measureText(s).width : roughTextWidth(s, t.size);
   const bent = curvedText(t, widthOf);
-  // GT1 (M20): each letter from the top of its line-high cell (the line spacing's height).
-  const half = lineHeightOf(t) / 2;
+  // GT1 (M20): each letter from the top of its line-high cell (the line spacing's height);
+  // SG64: a tall font's a little lower.
+  const half = lineHeightOf(t) / 2 - textDrop(t);
   const letter = (l: PlacedLetter) => {
     const spot = { x: l.x - bent.width / 2, y: l.y - bent.height / 2, angle: l.angle };
     ctx.save();
@@ -561,7 +649,8 @@ function drawTextAlong(ctx: StageCanvas, t: TextObject, shown: number, options: 
   ctx.textBaseline = 'top';
   const widthOf = (s: string) =>
     ctx.measureText ? ctx.measureText(s).width : roughTextWidth(s, t.size);
-  const half = lineHeightOf(t) / 2;
+  // SG64: a tall font's letters a little lower in their cells.
+  const half = lineHeightOf(t) / 2 - textDrop(t);
   for (const l of placeLetters(t, widthOf)) {
     const spot = { x: l.x - t.width / 2, y: l.y - t.height / 2, angle: l.angle };
     ctx.save();
@@ -607,7 +696,8 @@ function drawText(ctx: StageCanvas, t: TextObject, shown = 1, options: DrawOptio
   if (spaced) return drawSpacedText(ctx, t, shown, fill, options);
   const x = t.align === 'left' ? 0 : t.align === 'centre' ? t.width / 2 : t.width;
   const ox = -t.width / 2;
-  const oy = -t.height / 2;
+  // SG64: a tall font's letters lower, inside the box.
+  const oy = -t.height / 2 + textDrop(t);
   // GT1 (M20): the lines its line spacing apart (1.2 times the size when not set).
   const lineHeight = lineHeightOf(t);
   t.text.split('\n').forEach((line, i) => {
@@ -653,7 +743,7 @@ function drawSpacedText(
   const layout = layoutText(t, widthOf);
   const free = t.width - layout.width;
   const ox = -t.width / 2 + (t.align === 'left' ? 0 : t.align === 'centre' ? free / 2 : free);
-  const oy = -t.height / 2;
+  const oy = -t.height / 2 + textDrop(t);
   layout.lineWidths.forEach((_, row) => {
     const letters = layout.cells.filter((c) => c.line === row && c.char.trim() !== '');
     const stroke = t.stroke;
@@ -829,6 +919,8 @@ export function drawObject(
         const unskew = skewed && Math.abs(det) > 1e-9;
         if (unskew) ctx.transform(1 / det, -k.y / det, k.x / det, 1 / det, 0, 0);
         const stroke = o.stroke;
+        // SG67: a hand-drawn outline: its own wobbly lines, traced in the shape's (skewed) box.
+        if (stroke.dash === 'rough') traceRough(ctx, o, stroke.width);
         faded(ctx, shown, stroke.opacity, () => {
           applyStroke(ctx, stroke);
           ctx.stroke();

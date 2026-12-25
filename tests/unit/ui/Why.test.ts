@@ -31,7 +31,8 @@ describe('T5 every editing tool links to why it is used', () => {
     t.app.select(t.app.store.get().history.present.timeline.main[0]!.id);
     render(Inspector, { props: { app: t.app } });
     expectWhy(whyTexts(section('Trim')), WHY.trim);
-    expectWhy(whyTexts(section('Speed')), WHY.speed);
+    // SG51: not the Speed ramp section below it.
+    expectWhy(whyTexts(section('Speed 11')), WHY.speed);
     await fireEvent.click(screen.getByRole('tab', { name: 'Audio' }));
     expectWhy(whyTexts(section('Clip sound')), WHY.clipSound);
     expectWhy(whyTexts(section('Separate sound')), WHY.separateSound);

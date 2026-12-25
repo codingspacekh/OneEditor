@@ -103,6 +103,9 @@ export interface Channels {
   'dialog:openGraphic': { args: []; result: string | null };
   /** GV6 (M19): an SVG to import as shapes. */
   'dialog:openSvg': { args: []; result: string | null };
+  /** SG45: subtitle files. */
+  'dialog:openSubtitles': { args: []; result: string | null };
+  'dialog:saveSubtitles': { args: [suggestedName: string]; result: string | null };
   'dialog:saveGraphic': { args: [suggestedName: string]; result: string | null };
   'dialog:exportGraphic': {
     args: [suggestedName: string, format: GraphicExportFormat];
@@ -132,8 +135,14 @@ export interface Channels {
     args: [html: string, title: string, width: number, height: number];
     result: null;
   };
-  /** G11 (M19): an image's SVG printed as a PDF on a page this many inches wide and high. */
-  'page:pdf': { args: [svg: string, width: number, height: number]; result: Uint8Array };
+  /**
+   * G11 (M19): an image's SVG printed as a PDF on a page this many inches wide and high. SG54:
+   * with `bleed` inches of each edge to be cut off (a trim box), and crop marks if asked.
+   */
+  'page:pdf': {
+    args: [svg: string, width: number, height: number, bleed?: number, marks?: boolean];
+    result: Uint8Array;
+  };
   /** M17a U1–U5: updates; each answers with the state as it is then. */
   'updates:get': { args: []; result: UpdateState };
   'updates:check': { args: []; result: UpdateState };
@@ -193,6 +202,8 @@ export const CHANNELS: readonly Channel[] = [
   'dialog:exportAnimation',
   'dialog:openGraphic',
   'dialog:openSvg',
+  'dialog:openSubtitles',
+  'dialog:saveSubtitles',
   'dialog:saveGraphic',
   'dialog:exportGraphic',
   'app:closeAnswer',
@@ -239,6 +250,8 @@ export type MenuAction =
   | 'undo'
   | 'redo'
   | 'selectAll'
+  /** SG57: Edit ▸ Paste in Place in Animation and Graphics mode. */
+  | 'pasteInPlace'
   | 'welcome'
   | 'licences'
   | 'newAnimation'
@@ -249,6 +262,9 @@ export type MenuAction =
   | 'exportImage'
   | 'placeTemplate'
   | 'importSvg'
+  /** SG45: File ▸ Import Subtitles… and Export Subtitles… (SRT or VTT). */
+  | 'importSubtitles'
+  | 'exportSubtitles'
   | 'outline'
   /** AN2: View ▸ Rulers, Grid and Snap in Animation and Graphics mode. */
   | 'rulers'
@@ -261,6 +277,8 @@ export type MenuAction =
   | 'trimPlain'
   | 'reduceColours'
   | 'pixelGrid'
+  /** SG69: View ▸ Safe Zones in Animation and Graphics mode. */
+  | 'safeZones'
   /** GB3 (M22): Image ▸ Adjustments. */
   | 'adjustBrightnessContrast'
   | 'adjustLevels'

@@ -59,7 +59,7 @@ describe('V20 over the video from the media bin', () => {
     expect(overlay(app)).toHaveLength(2);
     app.addOverTheVideo(idOf(app, '/m/photo.jpg'));
     expect(overlay(app)).toHaveLength(2);
-    expect(app.store.get().message?.text).toMatch(/two pictures or videos are already over/i);
+    expect(app.store.get().message?.text).toMatch(/are already over the video at 1.00 s/i);
   });
 
   it('P2: Package project copies the files used over the video', async () => {

@@ -273,8 +273,8 @@ describe('AN24 Combine shapes', () => {
     expect(combineShapes([pen, rect(0, 0, 100, 40)], 'intersect')).toHaveLength(1);
   });
 
-  it('shapes that do not touch stay separate shapes after a union; nothing left is explained', () => {
-    expect(combineShapes([a, rect(300, 0, 20, 20)], 'union')).toHaveLength(2);
+  it('shapes that do not touch cannot be made one by a union (SG63); nothing left is explained', () => {
+    expect(() => combineShapes([a, rect(300, 0, 20, 20)], 'union')).toThrow(/do not overlap/);
     expect(() => combineShapes([a, rect(300, 0, 20, 20)], 'intersect')).toThrow(/do not overlap/);
     expect(() => combineShapes([a], 'union')).toThrow(EditError);
     expect(() => combineShapes([a, createText('Hi', { x: 0, y: 0 })], 'union')).toThrow(

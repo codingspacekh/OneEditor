@@ -25,6 +25,8 @@ export function createElectronDialogs(api: MveApi): Dialogs {
     exportAnimation: (name, format) => unwrap(api.invoke('dialog:exportAnimation', name, format)),
     openGraphic: () => unwrap(api.invoke('dialog:openGraphic')),
     openSvg: () => unwrap(api.invoke('dialog:openSvg')),
+    openSubtitles: () => unwrap(api.invoke('dialog:openSubtitles')),
+    saveSubtitles: (name) => unwrap(api.invoke('dialog:saveSubtitles', name)),
     saveGraphic: (name) => unwrap(api.invoke('dialog:saveGraphic', name)),
     exportGraphic: (name, format) => unwrap(api.invoke('dialog:exportGraphic', name, format)),
   };

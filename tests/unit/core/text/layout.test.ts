@@ -7,6 +7,7 @@ import {
   readability,
 } from '../../../../src/core/text/layout.ts';
 import type { TextStyle } from '../../../../src/core/model/types.ts';
+import { validateTextStyle } from '../../../../src/core/text/fonts.ts';
 
 const style = (over: Partial<TextStyle> = {}): TextStyle => ({
   font: 'Inter',
@@ -63,6 +64,31 @@ describe('V4 text layout in the frame', () => {
     expect(y(-10)).toBe(504 - 108);
     expect(y(90)).toBe(1080 - 72);
     expect(y(-90)).toBe(0);
+  });
+
+  it('SG47 / SG82: moves right (or left) from its place by a share of the width, never off the screen', () => {
+    const x = (right: number, position: TextStyle['position'] = 'top-left') =>
+      layoutText('0123456789', style({ position, right }), HD, measure).box.x;
+    expect(x(0)).toBe(96);
+    expect(x(10)).toBe(96 + 192);
+    expect(x(-10, 'right')).toBe(1920 - 96 - 300 - 192);
+    expect(x(95)).toBe(1920 - 300);
+    expect(x(-95, 'centre')).toBe(0);
+    // Each line keeps its alignment inside the moved block.
+    const l = layoutText(
+      'abcd\nab',
+      style({ align: 'right', position: 'top-left', right: 5 }),
+      HD,
+      measure,
+    );
+    expect(l.lineX).toEqual([96 + 96, 96 + 96 + 60]);
+  });
+
+  it('SG47: Move right is checked like Move down', () => {
+    expect(() => validateTextStyle(style({ right: 101 }))).toThrow(
+      'Move right must be between −100 and 100 % of the screen’s width.',
+    );
+    expect(() => validateTextStyle(style({ right: -40 }))).not.toThrow();
   });
 
   it('aligns each line inside the block', () => {

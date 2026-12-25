@@ -22,6 +22,8 @@
     AnimObject,
     ButtonAction,
     Dash,
+    LineCap,
+    LineJoin,
     Easing,
     MotionPath,
     Paint,
@@ -154,6 +156,19 @@
     ['solid', 'Solid'],
     ['dashed', 'Dashed'],
     ['dotted', 'Dotted'],
+    // SG67: wobbly, gone over twice (shapes and lines; text keeps a clean outline).
+    ['rough', 'Hand-drawn'],
+  ];
+  /** SG55: a line's ends and corners. */
+  const CAPS: [LineCap, string][] = [
+    ['round', 'Round'],
+    ['butt', 'Flat'],
+    ['square', 'Square'],
+  ];
+  const JOINS: [LineJoin, string][] = [
+    ['round', 'Round'],
+    ['miter', 'Sharp'],
+    ['bevel', 'Bevelled'],
   ];
   const set = (patch: Partial<AnimObject>) => anim.setProperties(patch);
   let words: HTMLTextAreaElement | undefined = $state();
@@ -751,20 +766,52 @@
                   onchange={(e) =>
                     strokePatch({ dash: (e.currentTarget as HTMLSelectElement).value as Dash })}
                 >
-                  {#each DASHES as [d, label] (d)}<option value={d}>{label}</option>{/each}
+                  {#each DASHES.filter(([d]) => d !== 'rough' || first.kind !== 'text') as [d, label] (d)}<option
+                      value={d}>{label}</option
+                    >{/each}
                 </select>
               </div>
             </div>
+            {#if first.kind !== 'text'}
+              <!-- SG55: round line ends (a tick), flat or square; sharp, round or bevelled corners. -->
+              <div class="prop-row">
+                <div class="field">
+                  <label for="prop-cap">Ends</label>
+                  <select
+                    id="prop-cap"
+                    value={first.stroke.cap ?? (first.stroke.dash === 'dashed' ? 'butt' : 'round')}
+                    onchange={(e) =>
+                      strokePatch({ cap: (e.currentTarget as HTMLSelectElement).value as LineCap })}
+                  >
+                    {#each CAPS as [c, label] (c)}<option value={c}>{label}</option>{/each}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="prop-join">Corners</label>
+                  <select
+                    id="prop-join"
+                    value={first.stroke.join ?? 'round'}
+                    onchange={(e) =>
+                      strokePatch({
+                        join: (e.currentTarget as HTMLSelectElement).value as LineJoin,
+                      })}
+                  >
+                    {#each JOINS as [j, label] (j)}<option value={j}>{label}</option>{/each}
+                  </select>
+                </div>
+              </div>
+            {/if}
             {#if editor.still}
               <!-- G12, GT1 (M20): the papers give outlines in points ("a 1pt black outline",
-                   "a 3pt red outline"): dpi / 72 px each at the image's resolution. -->
+                   "a 3pt red outline"): dpi / 72 px each at the image's resolution. SG62: to two
+                   decimals, so print's fine 0.75 pt rule is kept. -->
               <NumField
                 label="Outline width in points"
                 value={fromPx(first.stroke.width, 'pt', image.dpi)}
                 unit="pt"
-                decimals={DECIMALS.pt}
+                decimals={2}
                 commit={(v) =>
-                  strokePatch({ width: Math.round(toPx(v, 'pt', image.dpi) * 100) / 100 })}
+                  strokePatch({ width: Math.round(toPx(v, 'pt', image.dpi) * 1000) / 1000 })}
               />
             {/if}
             <!-- G12 (M19): the outline's own opacity, under the object's. -->

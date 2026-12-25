@@ -20,11 +20,13 @@ import {
   findMainItemAt,
   itemDuration,
   layoutMain,
+  MAX_SPEED,
   MIN_DURATION,
   joinAudioItems,
   joinMainItems,
   setAudioSpeed,
   setItemDuration,
+  setSpeedRamp as rampClip,
   setVideoSpeed,
   splitAudioItem,
   splitMainItem,
@@ -49,8 +51,11 @@ import type {
   TextStyle,
   TitleBackground,
   TitleSlide,
+  SpeedRamp,
+  VideoClip,
   VolumeChange,
 } from '../core/model/types.ts';
+import { fadeGroup, lengthenGroup, shiftGroup } from '../core/model/group.ts';
 import { validateVolumeChanges } from '../core/model/volume-changes.ts';
 import type { Command } from './history.ts';
 import { withOverlay } from './overlay-commands.ts';
@@ -162,8 +167,92 @@ export function setClipSpeed(id: Id, speed: number): Command {
     apply: (p) =>
       updateMain(p, id, (item) => {
         if (item.type !== 'video') throw new EditError('Only video clips have a speed.');
-        return setVideoSpeed(item, speed);
+        // SG85: a clip with no sound, or with its sound removed, may go above 4×.
+        const silent = item.muted || requireAsset(p, item.assetId).hasAudio !== true;
+        return setVideoSpeed(item, speed, silent);
       }),
+  };
+}
+
+/** SG51: the speed glides from one speed to another across the clip; null: one speed again. */
+export function setSpeedRamp(id: Id, ramp: SpeedRamp | null): Command {
+  return {
+    label: ramp ? 'Speed ramp' : 'Remove speed ramp',
+    apply: (p) =>
+      updateMain(p, id, (item) => {
+        if (item.type !== 'video') throw new EditError('Only video clips have a speed.');
+        return rampClip(item, ramp);
+      }),
+  };
+}
+
+/** The most copies Repeat makes of one clip. */
+const MAX_REPEATS = 10;
+
+/**
+ * SG84: a short clip played again right after itself: `times` in all (2–10), or as many times
+ * as fill `fill` seconds (the last one cut short). The copies keep the clip's speed, look and
+ * sound; the fade in stays on the first and the fade out on the last; the transition in only on
+ * the first. One undo step.
+ */
+export function repeatClip(
+  id: Id,
+  how: { times: number } | { fill: Seconds },
+  ids: Id[] = [],
+): Command {
+  return {
+    label: 'Repeat',
+    apply: (p) => {
+      const index = mainIndex(p, id);
+      const clip = p.timeline.main[index]!;
+      if (clip.type !== 'video') {
+        throw new EditError(
+          'Only video clips can be repeated. Change a picture’s duration instead.',
+        );
+      }
+      const length = itemDuration(clip);
+      let times: number;
+      let last = length;
+      if ('times' in how) {
+        if (!(Number.isInteger(how.times) && how.times >= 2 && how.times <= MAX_REPEATS)) {
+          throw new EditError(`Repeat 2 to ${MAX_REPEATS} times.`);
+        }
+        times = how.times;
+      } else {
+        if (!(how.fill > length + 1e-6)) {
+          throw new EditError(
+            `Loop to fill must be longer than the clip (${length.toFixed(2)} s).`,
+          );
+        }
+        times = Math.ceil(how.fill / length - 1e-6);
+        if (times > MAX_REPEATS) {
+          throw new EditError(
+            `That needs ${times} copies; at most ${MAX_REPEATS} are made. Choose a shorter time.`,
+          );
+        }
+        last = how.fill - (times - 1) * length;
+        if (last < MIN_DURATION - 1e-9) {
+          times -= 1;
+          last = length + last;
+        }
+      }
+      const fade = clip.fade;
+      const copies: MainItem[] = Array.from({ length: times }, (_, n) => {
+        let copy: VideoClip = { ...clip, id: n === 0 ? clip.id : (ids[n - 1] ?? newId()) };
+        if (n > 0) delete copy.transitionIn;
+        if (fade) {
+          const f = { ...fade, in: n === 0 ? fade.in : 0, out: n === times - 1 ? fade.out : 0 };
+          copy = f.in || f.out ? { ...copy, fade: f } : (without(copy, 'fade') as VideoClip);
+        }
+        if (n === times - 1 && last < length - 1e-9) {
+          copy = splitMainItem(copy, last, [copy.id, newId()])[0] as VideoClip;
+        }
+        return copy;
+      });
+      const main = [...p.timeline.main];
+      main.splice(index, 1, ...copies);
+      return withMain(p, main);
+    },
   };
 }
 
@@ -174,6 +263,11 @@ export function setClipMuted(id: Id, muted: boolean): Command {
     apply: (p) =>
       updateMain(p, id, (item) => {
         if (item.type !== 'video') throw new EditError('Only video clips have sound to remove.');
+        if (!muted && item.speed > MAX_SPEED) {
+          throw new EditError(
+            `A clip faster than ${MAX_SPEED}× has no sound. Choose ${MAX_SPEED}× or less first.`,
+          );
+        }
         return { ...item, muted };
       }),
   };
@@ -239,6 +333,11 @@ export function unlinkClipSound(id: Id, audioId: Id = newId()): Command {
         throw new EditError('This item could not be found. It may already have been deleted.');
       const clip = laid.item;
       if (clip.type !== 'video') throw new EditError('Only video clips have sound to separate.');
+      if (clip.ramp) {
+        throw new EditError(
+          'The sound is not heard during a speed ramp. Use one speed to keep it.',
+        );
+      }
       if (clip.muted || requireAsset(p, clip.assetId).hasAudio !== true) {
         throw new EditError('This clip has no sound to separate.');
       }
@@ -383,6 +482,31 @@ export function setDucking(id: Id, duck: boolean): Command {
   };
 }
 
+/**
+ * SG46: what the music is lowered under while Lower under voiceover is on: the voiceover (not
+ * saved), the clips' own sound (an interview) or both.
+ */
+export function setDuckUnder(id: Id, under: 'voiceover' | 'clips' | 'both'): Command {
+  return {
+    label:
+      under === 'clips'
+        ? 'Lower under the clips’ sound'
+        : under === 'both'
+          ? 'Lower under the voiceover and the clips’ sound'
+          : 'Lower under the voiceover',
+    apply: (p) => {
+      if (!p.timeline.audio[0].some((a) => a.id === id)) {
+        throw new EditError('Only sound on the music track can be lowered.');
+      }
+      return updateAudio(p, id, (item) => {
+        const copy = { ...item };
+        delete copy.duckUnder;
+        return under === 'voiceover' ? copy : { ...copy, duckUnder: under };
+      });
+    },
+  };
+}
+
 /** V13 like V14: a sound plays faster or slower (pitch kept); its length changes. */
 export function setSoundSpeed(id: Id, speed: number): Command {
   return {
@@ -457,7 +581,13 @@ export function setDuration(id: Id, duration: Seconds): Command {
   return {
     label: 'Change duration',
     apply: (p) => {
-      if (p.timeline.text.some((t) => t.id === id)) {
+      const text = p.timeline.text.find((t) => t.id === id);
+      // SG87: in a group, every item shows as much longer (or shorter).
+      if (text?.group) {
+        setItemDuration(text, duration);
+        return lengthenGroup(p, text.group, duration - text.duration);
+      }
+      if (text) {
         return withText(
           p,
           p.timeline.text.map((t) => (t.id === id ? setItemDuration(t, duration) : t)),
@@ -521,7 +651,10 @@ export function moveTimedItem(id: Id, start: Seconds): Command {
     label: 'Move',
     apply: (p) => {
       assertStart(start);
-      if (p.timeline.text.some((t) => t.id === id)) {
+      const text = p.timeline.text.find((t) => t.id === id);
+      // SG87: a caption in a group moves the whole group.
+      if (text?.group) return shiftGroup(p, text.group, start - text.start);
+      if (text) {
         return withText(
           p,
           p.timeline.text.map((t) => (t.id === id ? { ...t, start } : t)),
@@ -549,6 +682,32 @@ export function moveTimedItem(id: Id, start: Seconds): Command {
         items.filter((a) => a.id !== id),
       );
       return withAudio(removed, other, [...itemsOn(removed, other), moved]);
+    },
+  };
+}
+
+/** SG45: subtitles from a file, all added as one step. */
+export function addTextItems(items: TextItem[], label: string): Command {
+  return {
+    label,
+    apply: (p) => {
+      for (const item of items) assertStart(item.start);
+      return withText(p, [...p.timeline.text, ...items]);
+    },
+  };
+}
+
+/** SG44: a copy of a caption, subtitle or credits (words, style, effects) right after it ends. */
+export function duplicateText(id: Id, copyId: Id = newId()): Command {
+  return {
+    label: 'Duplicate',
+    apply: (p) => {
+      const item = p.timeline.text.find((t) => t.id === id);
+      if (!item)
+        throw new EditError('This item could not be found. It may already have been deleted.');
+      const copy: TextItem = { ...item, id: copyId, start: item.start + item.duration };
+      delete copy.group;
+      return withText(p, [...p.timeline.text, copy]);
     },
   };
 }
@@ -618,8 +777,18 @@ export function setTextLook(id: Id, lookId: string): Command {
 export function setTextEffects(id: Id, change: TextEffects & { scroll?: boolean }): Command {
   return {
     label: 'Change text effects',
-    apply: (p) =>
-      updateText(p, id, (item) => {
+    apply: (p) => {
+      // SG87: a fade of a caption in a group fades the whole group.
+      const text = p.timeline.text.find((t) => t.id === id);
+      const fading = 'fadeIn' in change || 'fadeOut' in change;
+      const grouped =
+        text?.group && fading
+          ? fadeGroup(p, text.group, {
+              in: change.fadeIn ?? text.fadeIn ?? 0,
+              out: change.fadeOut ?? text.fadeOut ?? 0,
+            })
+          : p;
+      return updateText(grouped, id, (item) => {
         const next = { ...item, ...change };
         const fadeIn = next.fadeIn ?? 0;
         const fadeOut = next.fadeOut ?? 0;
@@ -628,7 +797,8 @@ export function setTextEffects(id: Id, change: TextEffects & { scroll?: boolean 
           throw new EditError('The fades are longer than the text is shown. Make them shorter.');
         }
         return next;
-      }),
+      });
+    },
   };
 }
 
@@ -696,8 +866,10 @@ export function setEffectParams(id: Id, index: number, params: Record<string, nu
         const effect = effects[index];
         const def = effect && effectById(effect.effectId);
         if (!effect || !def) throw new EditError('This effect could not be found.');
-        validateParams(def, params);
-        effects[index] = { ...effect, params };
+        // SG50: settings an older version did not have (Warmth, Tint) start at their defaults.
+        const full = { ...defaultParams(def), ...params };
+        validateParams(def, full);
+        effects[index] = { ...effect, params: full };
         return { ...item, effects };
       }),
   };

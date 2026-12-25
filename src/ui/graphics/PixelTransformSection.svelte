@@ -58,6 +58,9 @@
     return found;
   });
 
+  /** SG59: the layer keeps its original pixels to make new sizes from. */
+  const smart = $derived(shown && layer?.pixels !== undefined && anim.hasOriginalPixels());
+
   type Draft = Omit<TransformValues, 'reference' | 'keepProportions'>;
   /** The numbers typed and not yet applied, in image px. */
   let draft: Draft = $state({});
@@ -304,6 +307,13 @@
       Drag on the canvas with the Select tool to move {selected ? 'them' : 'it'} (Shift: straight across
       or down); the arrow keys nudge 1 px, with Shift 10 px.
     </p>
+    {#if smart}
+      <!-- SG59: a scaled photo is made again from its pixels as placed. -->
+      <p class="hint" data-testid="original-kept">
+        Original kept: each new size is made from the pixels as placed, so the photo stays sharp.
+        Painting or changing the pixels another way lets it go.
+      </p>
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <Why tool="graphicTransform" />
   </div>

@@ -2,6 +2,7 @@
 // the shared contract tests — but finishes instantly and needs no FFmpeg or real files.
 import { FILE_NOT_FOUND, JobCancelledError, MediaError } from '../../core/model/errors.ts';
 import type { JobEvent, JobHandle, MediaEngine, ProbeInfo } from '../../core/ports.ts';
+import type { MediaAsset } from '../../core/model/types.ts';
 import {
   fromProjectPath,
   madePicturePath,
@@ -178,11 +179,12 @@ export function createMockMediaEngine(initialFiles: Record<string, ProbeInfo> = 
       return path;
     },
 
-    async renderFrame(project, time, wanted, { projectDir, textImages }) {
+    async renderFrame(project, time, wanted, { projectDir, textImages, mediaSizes }) {
       compileProject(project, {
         mediaPath: (asset) => fromProjectPath(projectDir, asset.path),
         frameAt: time,
         ...(textImages ? { textImages } : {}),
+        ...(mediaSizes ? { mediaSize: (asset: MediaAsset) => mediaSizes[asset.id] } : {}),
       });
       for (const asset of project.media) find(fromProjectPath(projectDir, asset.path));
       let output = wanted;
@@ -198,12 +200,13 @@ export function createMockMediaEngine(initialFiles: Record<string, ProbeInfo> = 
       return output;
     },
 
-    renderVideo(project, output, { projectDir, textImages, format }) {
+    renderVideo(project, output, { projectDir, textImages, format, mediaSizes }) {
       let plan: ReturnType<typeof compileProject>;
       try {
         plan = compileProject(project, {
           mediaPath: (asset) => fromProjectPath(projectDir, asset.path),
           ...(textImages ? { textImages } : {}),
+          ...(mediaSizes ? { mediaSize: (asset: MediaAsset) => mediaSizes[asset.id] } : {}),
           ...(format ? { format } : {}),
         });
       } catch (error) {

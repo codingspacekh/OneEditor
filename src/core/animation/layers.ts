@@ -58,11 +58,25 @@ function vectorLayer(layer: Layer): Layer {
 const allNames = (objects: readonly AnimObject[]): string[] =>
   objects.flatMap((o) => [o.name, ...(o.kind === 'group' ? allNames(o.children) : [])]);
 
-/** "Star" when free, else "Star 2", "Star 3"… */
-export function uniqueName(doc: AnimationDoc, name: string): string {
-  const taken = new Set(doc.layers.flatMap((l) => allNames(l.objects)));
+/** Every object's name in the document, the parts of groups included. */
+const takenNames = (doc: AnimationDoc): Set<string> =>
+  new Set(doc.layers.flatMap((l) => allNames(l.objects)));
+
+/**
+ * `name` when it is not in `taken`, else the next free number. SG65: a name that already ends in
+ * a count (1 to 999: "Dot 20") counts on from it ("Dot 21"), not "Dot 20 2".
+ */
+export function freeName(taken: ReadonlySet<string>, name: string): string {
   if (!taken.has(name)) return name;
-  for (let n = 2; ; n++) if (!taken.has(`${name} ${n}`)) return `${name} ${n}`;
+  const counted = /^(.*\S) (\d{1,3})$/.exec(name);
+  const base = counted ? counted[1]! : name;
+  for (let n = counted ? Number(counted[2]) + 1 : 2; ; n++)
+    if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
+}
+
+/** "Star" when free, else "Star 2", "Star 3"… (SG65: "Dot 20" copied is "Dot 21"). */
+export function uniqueName(doc: AnimationDoc, name: string): string {
+  return freeName(takenNames(doc), name);
 }
 
 // ---- layers ----
@@ -382,7 +396,16 @@ export function ungroup(doc: AnimationDoc, id: Id): AnimationDoc {
       rotation: (((part.rotation + turn) % 360) + 360) % 360,
     };
   });
-  return replaceLayer(doc, { ...layer, objects: layer.objects.toSpliced(index, 1, ...children) });
+  // SG61: a part named as an object elsewhere (a pasted copy of a group, ungrouped) is numbered
+  // as copies are: "Mark 2" beside the first group's "Mark".
+  const without = replaceLayer(doc, { ...layer, objects: layer.objects.toSpliced(index, 1) });
+  const taken = takenNames(without);
+  const parts = children.map((part) => {
+    const name = freeName(taken, part.name);
+    taken.add(name);
+    return name === part.name ? part : { ...part, name };
+  });
+  return replaceLayer(doc, { ...layer, objects: layer.objects.toSpliced(index, 1, ...parts) });
 }
 
 /** AN4: the text is replaced, in its place, by one text object per letter (see letters.ts). */
@@ -555,11 +578,14 @@ export function replaceObjects(
     throw new EditError('Choose objects on the same layer.');
   const ordered = found.sort((a, b) => a.index - b.index);
   const drawing = ordered[0]!.object.drawing;
-  const made = make(ordered.map((f) => f.object)).map((o, i) => ({
-    ...o,
-    name: i === 0 ? o.name : uniqueName(doc, o.name),
-    ...(drawing !== undefined ? { drawing } : {}),
-  }));
+  // SG61: each new object after the first numbered on from the names taken so far (three pieces
+  // of a cut-out are not all "Sun bottom 2").
+  const taken = takenNames(doc);
+  const made = make(ordered.map((f) => f.object)).map((o, i) => {
+    const name = i === 0 ? o.name : freeName(taken, o.name);
+    taken.add(name);
+    return { ...o, name, ...(drawing !== undefined ? { drawing } : {}) };
+  });
   const kept = layer.objects.filter((o) => !ids.includes(o.id));
   const at = ordered[0]!.index;
   return {

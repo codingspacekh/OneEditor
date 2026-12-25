@@ -6,6 +6,7 @@ import {
   filtersFor,
   TRANSITIONS,
   validateParams,
+  whiteBalance,
 } from '../../../../src/core/effects/registry.ts';
 import { EditError } from '../../../../src/core/model/errors.ts';
 
@@ -76,6 +77,41 @@ describe('filters for FFmpeg and the preview', () => {
         { effectId: 'video.colour', params: { brightness: 20, contrast: 0, saturation: -50 } },
       ]),
     ).toBe('eq=brightness=0.2:saturation=0.5');
+  });
+
+  it('SG50: Warmth and Tint (white balance): warmer is more red and less blue, tint is less green', () => {
+    expect(
+      filtersFor([
+        {
+          effectId: 'video.colour',
+          params: { brightness: 0, contrast: 0, saturation: 0, warmth: 40, tint: -50 },
+        },
+      ]),
+    ).toBe('colorchannelmixer=rr=1.1:gg=1.1:bb=0.9');
+    expect(
+      filtersFor([
+        {
+          effectId: 'video.colour',
+          params: { brightness: 20, contrast: 0, saturation: 0, warmth: -100, tint: 0 },
+        },
+      ]),
+    ).toBe('eq=brightness=0.2,colorchannelmixer=rr=0.75:gg=1:bb=1.25');
+    // An older project's colour correction has no warmth or tint: unchanged.
+    expect(
+      filtersFor([
+        { effectId: 'video.colour', params: { brightness: 0, contrast: 10, saturation: 0 } },
+      ]),
+    ).toBe('eq=contrast=1.1');
+  });
+
+  it('SG50: the preview tints through the same colour matrix (an SVG filter)', () => {
+    const def = effectById('video.colour')!;
+    const css = def.preview({ brightness: 0, contrast: 0, saturation: 0, warmth: 40, tint: -50 });
+    expect(css).toContain('url(#oe-balance-40--50)');
+    expect(whiteBalance([{ effectId: 'video.colour', params: { warmth: 40, tint: -50 } }])).toEqual(
+      [{ id: 'oe-balance-40--50', values: '1.1 0 0 0 0 0 1.1 0 0 0 0 0 0.9 0 0 0 0 0 1 0' }],
+    );
+    expect(whiteBalance([{ effectId: 'video.colour', params: { brightness: 10 } }])).toEqual([]);
   });
 
   it('chains several effects in order', () => {

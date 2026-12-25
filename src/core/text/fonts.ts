@@ -182,6 +182,8 @@ export function validateTextStyle(style: TextStyle): void {
   if (!/^#[0-9a-f]{6}$/i.test(style.colour)) throw new EditError('Choose a text colour.');
   if (style.down !== undefined && !(Math.abs(style.down) <= 100))
     throw new EditError('Move down must be between −100 and 100 % of the screen’s height.');
+  if (style.right !== undefined && !(Math.abs(style.right) <= 100))
+    throw new EditError('Move right must be between −100 and 100 % of the screen’s width.');
   for (const c of [style.accent, style.outlineColour, style.boxColour])
     if (c !== undefined && !/^#[0-9a-f]{6}$/i.test(c))
       throw new EditError('Choose a colour from the colour box.');
@@ -189,3 +191,24 @@ export function validateTextStyle(style: TextStyle): void {
     throw new EditError('Choose where the text goes.');
   }
 }
+
+/**
+ * SG64: how far (in em) a font's letters are drawn lower than the top of the em box the stage
+ * draws text from, so they start inside their box. Most fonts' letters already do; a few reach
+ * above it (Anton by 0.141 em: its digits and capitals stood 23 px above the box at 250 px).
+ * Measured once in Chromium from the bundled files' letters A–Z, a–z and 0–9 (so it is the same on
+ * every computer): the ink's top put at the box's top, or, when the ink is taller than a line
+ * (1.2 em), centred in it. Keyed by font, then "b" (bold), "i" (italic) or "bi".
+ */
+const INK_DROP: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  Anton: { '': 0.141, b: 0.141, i: 0.141, bi: 0.141 },
+  'Bowlby One': { '': 0.065, b: 0.065, i: 0.065, bi: 0.065 },
+  Poppins: { b: 0.051, bi: 0.051 },
+  'Playfair Display': { bi: 0.047 },
+  Pacifico: { '': 0.1, b: 0.1, i: 0.1, bi: 0.1 },
+  'Indie Flower': { '': 0.07, b: 0.07, i: 0.07, bi: 0.07 },
+};
+
+/** SG64: how much lower than the em box's top a text's letters are drawn, in px. */
+export const textDrop = (t: { font: string; size: number; bold?: boolean; italic?: boolean }) =>
+  (INK_DROP[t.font]?.[`${t.bold ? 'b' : ''}${t.italic ? 'i' : ''}`] ?? 0) * t.size;

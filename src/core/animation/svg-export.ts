@@ -486,7 +486,9 @@ class SvgCanvas implements StageCanvas {
     const dash = this.dash.length ? ` stroke-dasharray="${this.dash.map(n).join(' ')}"` : '';
     return (
       ` stroke="${this.paint(this.strokeStyle)}" stroke-width="${n(this.lineWidth)}"` +
-      ` stroke-linecap="${this.lineCap}" stroke-linejoin="${this.lineJoin}"${dash}`
+      ` stroke-linecap="${this.lineCap}" stroke-linejoin="${this.lineJoin}"` +
+      // SG55: sharp corners as the canvas draws them (SVG's own limit is 4, the canvas's 10).
+      `${this.lineJoin === 'miter' ? ' stroke-miterlimit="10"' : ''}${dash}`
     );
   }
 

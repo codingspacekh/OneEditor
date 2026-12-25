@@ -58,7 +58,10 @@ describe('M5 inspector', () => {
   it('V14 a typed speed outside 0.25×–4× is explained and changes nothing', async () => {
     const { item } = await selected('/m/clip.mp4');
     await type('Speed', '5');
-    expect(screen.getByRole('alert').textContent).toMatch(/between 0\.25× and 4×/);
+    // SG85: above 4× only without sound.
+    expect(screen.getByRole('alert').textContent).toMatch(/above 4× .*remove sound first/i);
+    await type('Speed', '0.1');
+    expect(screen.getByRole('alert').textContent).toMatch(/between 0\.25× and/);
     await type('Speed', 'fast');
     expect(screen.getByRole('alert').textContent).toMatch(/type a number such as 1\.25/i);
     expect(item()).toMatchObject({ speed: 1 });

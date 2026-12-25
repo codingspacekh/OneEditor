@@ -9,6 +9,9 @@ import { EditError } from '../model/errors.ts';
 import { TRANSPARENT } from '../animation/rules.ts';
 import type { AnimationDoc, AnimObject, Id } from '../animation/types.ts';
 import { canvasAround, drawingBounds, graphicOf, printedSize } from './document.ts';
+import { findObject, updateObject } from '../animation/layers.ts';
+import { hasLetterSpacing, layoutText, lineHeightOf } from '../animation/text-layout.ts';
+import type { TextObject } from '../animation/types.ts';
 import { roundIn, toPx, type Unit } from './units.ts';
 
 export type GraphicFormat = 'png' | 'jpg' | 'gif' | 'bmp' | 'tiff' | 'svg' | 'pdf';
@@ -133,7 +136,17 @@ export type ExportSize =
  * in a file of its own). G11 (M21): or each layer in a file of its own, on the whole canvas
  * (O/N/23: CastleLayer, OceanLayer and SkyLayer, each saved apart).
  */
-export type ExportWhat = 'image' | 'selection' | 'each' | 'layers';
+export type ExportWhat =
+  | 'image'
+  | 'selection'
+  | 'each'
+  | 'layers'
+  /** SG66: a box of the canvas (`area`). */
+  | 'area'
+  /** SG66: the canvas cut into `slices` across and down, one file each (a carousel's slides). */
+  | 'slices'
+  /** SG68: the selected text with each of `values` in turn, one file each (Step_1 … Step_4). */
+  | 'values';
 
 export interface GraphicExportOptions {
   format: GraphicFormat;
@@ -153,6 +166,16 @@ export interface GraphicExportOptions {
   transparent?: boolean;
   /** M23: TIFF only (default LZW). */
   tiff?: TiffCompression;
+  /** SG54: PDF only: crop marks round the page, in a margin. */
+  cropMarks?: boolean;
+  /** SG66: what 'area' exports, in canvas px. */
+  area?: { x: number; y: number; width: number; height: number };
+  /** SG66: how many slices 'slices' cuts the canvas into, across and down. */
+  slices?: { across: number; down: number };
+  /** SG68: the words the selected text takes in turn ('values'), one file each. */
+  values?: string[];
+  /** SG56: several widths in px (the height in proportion), one file each, instead of `size`. */
+  widths?: number[];
 }
 
 const DEPTH_WORDS: Readonly<Record<GraphicFormat, string>> = {
@@ -394,3 +417,134 @@ export function jpegQuality(quality = 90): number {
     throw new EditError('The JPG quality must be a whole number from 1 to 100.');
   return quality;
 }
+
+// ---- SG56, SG66, SG68: several files from one design ----
+
+/** SG56: most files one export may make. */
+export const MAX_EXPORT_FILES = 50;
+
+/**
+ * SG56: widths typed as a list ("1024, 512, 180, 48"; spaces or commas between), each a whole
+ * number of px; the same one twice is made once.
+ */
+export function parseWidths(text: string): number[] {
+  const parts = text.split(/[\s,;]+/).filter((p) => p !== '');
+  const widths = parts.map((p) => Number(p.replace(/px$/i, '')));
+  if (parts.length === 0 || widths.some((w) => !Number.isInteger(w) || w < 1))
+    throw new EditError('Type the widths in pixels, with commas between: 1024, 512, 180, 48.');
+  const once = [...new Set(widths)];
+  if (once.length > MAX_EXPORT_FILES)
+    throw new EditError(`At most ${MAX_EXPORT_FILES} widths at once.`);
+  return once;
+}
+
+/** SG68: words typed as a list: one a line, or (all on one line) with commas between. */
+export function parseValues(text: string): string[] {
+  const lines = text.includes('\n') ? text.split('\n') : text.split(',');
+  const values = lines.map((v) => v.trim()).filter((v) => v !== '');
+  if (values.length === 0)
+    throw new EditError('Type the words for each file: one a line, or with commas between.');
+  if (values.length > MAX_EXPORT_FILES)
+    throw new EditError(`At most ${MAX_EXPORT_FILES} files at once.`);
+  return values;
+}
+
+/** SG66: an image of one box of the canvas (in px), checked to be on it. */
+export function imageOfArea(
+  doc: AnimationDoc,
+  area: { x: number; y: number; width: number; height: number },
+): AnimationDoc {
+  const { width, height } = doc.stage;
+  const box = {
+    x: Math.round(area.x),
+    y: Math.round(area.y),
+    width: Math.round(area.width),
+    height: Math.round(area.height),
+  };
+  if (
+    ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+    box.width < 1 ||
+    box.height < 1 ||
+    box.x < 0 ||
+    box.y < 0 ||
+    box.x + box.width > width ||
+    box.y + box.height > height
+  )
+    throw new EditError(
+      `The part must be on the canvas (${width} × ${height} px): Left and Top from 0, Left + Width up to ${width}, Top + Height up to ${height}.`,
+    );
+  return canvasAround(doc, box);
+}
+
+/**
+ * SG66: the canvas cut into `across` × `down` slices, left to right then top to bottom, named
+ * 1, 2, 3… (a 4320 px carousel cut 4 across: four 1080 px slides). Sides that do not divide
+ * evenly are shared out a pixel at a time.
+ */
+export function slicesOf(
+  doc: AnimationDoc,
+  across: number,
+  down: number,
+): { name: string; doc: AnimationDoc }[] {
+  if (![across, down].every((n) => Number.isInteger(n) && n >= 1) || across * down < 2)
+    throw new EditError('Cut the canvas into 2 or more slices: whole numbers across and down.');
+  if (across * down > MAX_EXPORT_FILES)
+    throw new EditError(`At most ${MAX_EXPORT_FILES} slices at once.`);
+  const { width, height } = doc.stage;
+  if (across > width || down > height)
+    throw new EditError('Each slice must be at least 1 pixel wide and high.');
+  const edges = (side: number, n: number) =>
+    Array.from({ length: n + 1 }, (_, i) => Math.round((side * i) / n));
+  const xs = edges(width, across);
+  const ys = edges(height, down);
+  const out: { name: string; doc: AnimationDoc }[] = [];
+  for (let r = 0; r < down; r++)
+    for (let c = 0; c < across; c++)
+      out.push({
+        name: String(out.length + 1),
+        doc: canvasAround(doc, {
+          x: xs[c]!,
+          y: ys[r]!,
+          width: xs[c + 1]! - xs[c]!,
+          height: ys[r + 1]! - ys[r]!,
+        }),
+      });
+  return out;
+}
+
+/**
+ * SG68: the image with a text's words changed, its box fitted to them (measured by `widthOf`, a
+ * line's width) and kept in place as its alignment says: centred text stays centred (Step 1 → Step
+ * 12 is not pushed to the right), right-aligned keeps its right edge. Text on a path, in a shape
+ * or curved keeps its box.
+ */
+export function withWords(
+  doc: AnimationDoc,
+  textId: Id,
+  words: string,
+  widthOf: (line: string) => number,
+): AnimationDoc {
+  const found = findObject(doc, textId);
+  if (!found || found.object.kind !== 'text') throw new EditError('Select one text first.');
+  return updateObject(doc, textId, (o) => {
+    const t = { ...(o as TextObject), text: words };
+    if (t.path || t.inShape || (t.curve ?? 0) !== 0) return t;
+    const lines = words.split('\n');
+    const width = Math.max(
+      1,
+      hasLetterSpacing(t) ? layoutText(t, widthOf).width : Math.max(...lines.map(widthOf)),
+    );
+    const height = lines.length * lineHeightOf(t);
+    const x =
+      t.align === 'centre'
+        ? t.x + (t.width - width) / 2
+        : t.align === 'right'
+          ? t.x + t.width - width
+          : t.x;
+    return { ...t, x, width, height };
+  });
+}
+
+/** SG68: a value as part of a file name ("Step_1"): no characters a file name cannot hold. */
+export const valueName = (value: string): string =>
+  value.replace(/[\\/:*?"<>|\n]+/g, ' ').trim() || 'value';
