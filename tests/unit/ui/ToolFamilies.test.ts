@@ -135,7 +135,32 @@ describe('the tool strip in families', () => {
     const names = within(screen.getByRole('menu', { name: 'View options' }))
       .getAllByRole('menuitemcheckbox')
       .map((i) => i.textContent!.replace(/[✓\s]+$/, '').trim());
-    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view', 'Pixel grid']);
+    // SG69: and the safe zones of a phone video's cover.
+    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view', 'Pixel grid', 'Safe zones']);
+  });
+
+  it('AN2 the grid spacing is typed in View options; the grid is then shown', async () => {
+    const s = await open('Animation');
+    await viewHelper('Grid');
+    const menu = screen.getByRole('menu', { name: 'View options' });
+    const spacing = within(menu).getByLabelText('Grid spacing') as HTMLInputElement;
+    expect(spacing.value).toBe('10');
+    const grid = () => s.editor.store.get().history.present.view.grid;
+    expect(grid().show).toBe(false);
+    await fireEvent.change(spacing, { target: { value: '25' } });
+    expect(grid()).toMatchObject({ size: 25, show: true });
+    await fireEvent.change(spacing, { target: { value: '1' } });
+    expect(within(menu).getByRole('alert').textContent).toMatch(/2 to 1000/);
+    expect(grid().size).toBe(25);
+    // Keys typed in the box are the box's; the arrows still reach it from the list.
+    spacing.focus();
+    const home = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+    spacing.dispatchEvent(home);
+    expect(home.defaultPrevented).toBe(false);
+    await fireEvent.keyDown(spacing, { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toMatch(/Safe zones/);
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(spacing);
   });
 
   it('Animation: the same families for its tools (shapes, pen and lines), with its button; no Graphics tools', async () => {
@@ -153,6 +178,6 @@ describe('the tool strip in families', () => {
     const names = within(screen.getByRole('menu', { name: 'View options' }))
       .getAllByRole('menuitemcheckbox')
       .map((i) => i.textContent!.replace(/[✓\s]+$/, '').trim());
-    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view']);
+    expect(names).toEqual(['Rulers', 'Grid', 'Snap', 'Outline view', 'Safe zones']);
   });
 });

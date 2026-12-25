@@ -334,9 +334,11 @@ function setOne(object: AnimObject, property: TweenProperty, value: KeyValue): A
     case 'fillColour':
       return { ...object, fill: { kind: 'solid', colour: str(value) } };
     case 'strokeColour':
+      // SG55: its other settings (opacity, ends, corners) kept.
       return {
         ...object,
         stroke: {
+          ...object.stroke,
           colour: str(value),
           width: object.stroke?.width ?? 0,
           dash: object.stroke?.dash ?? 'solid',
@@ -346,6 +348,7 @@ function setOne(object: AnimObject, property: TweenProperty, value: KeyValue): A
       return {
         ...object,
         stroke: {
+          ...object.stroke,
           colour: object.stroke?.colour ?? DEFAULT_STROKE_COLOUR,
           width: num(value),
           dash: object.stroke?.dash ?? 'solid',
@@ -553,6 +556,7 @@ const NUMBER_KEYS = ['x', 'y', 'width', 'height', 'rotation', 'opacity'] as cons
 const SKEW_KEYS = ['skewX', 'skewY'] as const;
 /** Never copied as plain changes: they are the object's identity, its motion, or follow its size. */
 const DERIVED = new Set(['id', 'tracks', 'children', 'fill', 'stroke']);
+const resized = (a: AnimObject, b: AnimObject) => a.width !== b.width || a.height !== b.height;
 const TWEENED = new Set<string>([...NUMBER_KEYS, ...SKEW_KEYS, 'radius', 'size', 'text']);
 
 const dropTracks = <T extends AnimObject>(o: T, gone: TweenProperty[]): T => {
@@ -584,6 +588,9 @@ export function editAt<T extends AnimObject>(object: T, frame: number, change: (
       !tweened(key) &&
       // A path's points follow its size; a star's number of points is a plain change.
       !(key === 'points' && next.kind === 'path') &&
+      // SG58: so do a cut-out's holes when its size changes (copied here as well, they were
+      // scaled twice: shrunk too much and moved towards the top left).
+      !(key === 'holes' && next.kind === 'path' && resized(now, next)) &&
       x[key] !== n[key]
     )
       plain[key] = x[key];
@@ -625,6 +632,10 @@ export function editAt<T extends AnimObject>(object: T, frame: number, change: (
       if (next.stroke.width !== now.stroke.width) key('strokeWidth', next.stroke.width);
       if (next.stroke.dash !== now.stroke.dash && result.stroke)
         result = { ...result, stroke: { ...result.stroke, dash: next.stroke.dash } };
+      // SG55: the ends and corners are plain changes.
+      for (const part of ['cap', 'join'] as const)
+        if (next.stroke[part] !== now.stroke[part] && result.stroke)
+          result = { ...result, stroke: { ...result.stroke, [part]: next.stroke[part] } };
       // G12 (M19): the outline's own opacity is a plain change too (100 %: none is saved).
       if (next.stroke.opacity !== now.stroke.opacity && result.stroke) {
         const stroke = { ...result.stroke, opacity: next.stroke.opacity };

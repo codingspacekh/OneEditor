@@ -62,6 +62,11 @@ export function combineShapes(objects: readonly AnimObject[], how: CombineHow): 
           ? 'The shapes cover each other exactly, so nothing would be left.'
           : 'Nothing would be left of the shape at the back.',
     );
+  // SG63: a union of shapes that do not all overlap would leave them apart (and rename one).
+  if (how === 'union' && result.length > 1)
+    throw new EditError(
+      'The shapes do not overlap, so Union cannot make one shape of them. Move them so they overlap (or use Combine to keep them as one shape in parts).',
+    );
   return result.map((rings) => penPath(rings, true, objects[0]!));
 }
 

@@ -142,8 +142,11 @@ describe('timeline rules', () => {
     it.each([0.25, 1, 2, 4])('accepts %f×', (speed) => {
       expect(setVideoSpeed(clip(), speed).speed).toBe(speed);
     });
-    it.each([0, 0.2, 4.5, Number.NaN])('rejects %f×', (speed) => {
+    it.each([0, 0.2, 16.5, Number.NaN])('rejects %f×', (speed) => {
       expect(() => setVideoSpeed(clip(), speed)).toThrow(/between 0\.25× and 4×/);
+    });
+    it('SG85: rejects 4.5× with sound, saying to remove the sound first', () => {
+      expect(() => setVideoSpeed(clip(), 4.5)).toThrow(/remove sound first/i);
     });
   });
 

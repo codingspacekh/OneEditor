@@ -145,6 +145,12 @@ function createWindow(): BrowserWindow {
   // The app never opens other windows or leaves its own page.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
+  if (BACKGROUND) {
+    // Shown without the focus, a window still opens on top of the others: it cannot be seen or
+    // clicked. The tests' pictures and clicks go to the page itself.
+    win.setOpacity(0);
+    win.setIgnoreMouseEvents(true);
+  }
   win.once('ready-to-show', () => (BACKGROUND ? win.showInactive() : win.show()));
   win.webContents.on('render-process-gone', (_e, d) =>
     problems?.record('error', 'main', `The page stopped: ${d.reason} (exit code ${d.exitCode}).`),

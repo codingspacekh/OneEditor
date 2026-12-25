@@ -7,16 +7,31 @@
     moveOverlayItem,
     setOverlayDuration,
     setOverlayFades,
+    setOverlayMotion,
     setOverlayOpacity,
     setOverlayPlacement,
     setOverlaySound,
+    setSoundWave,
     showOverlayForWholeVideo,
+    swapOverlay,
     trimOverlay,
   } from '../app/overlay-commands.ts';
   import { toMediaUrl } from '../core/media-url.ts';
-  import { overlayDuration } from '../core/model/overlay.ts';
-  import { mainTrackDuration } from '../core/model/timeline.ts';
-  import type { OverlayItem, TextPosition } from '../core/model/types.ts';
+  import {
+    DEFAULT_MOVE_SECONDS,
+    OVERLAY_MOVES,
+    overlappingOverlays,
+    overlayDuration,
+  } from '../core/model/overlay.ts';
+  import { AUDIO_TRACK_NAMES, mainTrackDuration } from '../core/model/timeline.ts';
+  import type {
+    AudioTrackIndex,
+    OverlayItem,
+    OverlayMove,
+    TextPosition,
+  } from '../core/model/types.ts';
+  import ColourPicker from './ColourPicker.svelte';
+  import GroupWith from './GroupWith.svelte';
   import { fileNameOf } from '../core/project/relocate.ts';
   import Icon from './Icon.svelte';
   import NumberField from './NumberField.svelte';
@@ -38,14 +53,27 @@
   ];
   const store = $derived(app.store);
   const project = $derived($store.history.present);
-  const asset = $derived(project.media.find((m) => m.id === item.assetId));
+  const asset = $derived(
+    item.type === 'wave' ? undefined : project.media.find((m) => m.id === item.assetId),
+  );
   const length = $derived(overlayDuration(item));
   const videoEnd = $derived(mainTrackDuration(project.timeline.main));
   /** The picture itself, or a video's thumbnail. */
   const thumb = $derived.by(() => {
+    if (item.type === 'wave') return null;
     const path = item.type === 'image' ? asset?.path : $store.assets[item.assetId]?.thumbPath;
     return path ? toMediaUrl(path) : null;
   });
+  /** Another that shows at the same time, by its file's name: which of the two is in front. */
+  const other = $derived.by(() => {
+    const [first] = overlappingOverlays(project.timeline.overlay ?? [], item.id);
+    if (first?.type === 'wave') return 'the sound wave';
+    const file = first && project.media.find((m) => m.id === first.assetId);
+    return file ? fileNameOf(file.path) : null;
+  });
+  /** SG49: an entrance or exit changed; the time it takes is kept. */
+  const motion = (change: { entrance?: OverlayMove | null; exit?: OverlayMove | null }) =>
+    (actionError = app.edit(setOverlayMotion(item.id, change)));
   let actionError: string | null = $state(null);
 </script>
 
@@ -54,9 +82,19 @@
     {#if !thumb}<Icon name="pip" />{/if}
   </div>
   <div class="who">
-    <div class="title">{asset ? fileNameOf(asset.path) : 'Missing file'}</div>
+    <div class="title">
+      {item.type === 'wave'
+        ? `Sound wave of the ${AUDIO_TRACK_NAMES[item.track].toLowerCase()}`
+        : asset
+          ? fileNameOf(asset.path)
+          : 'Missing file'}
+    </div>
     <div class="kind">
-      {item.type === 'image' ? 'Picture over the video' : 'Video over the video'} ·
+      {item.type === 'image'
+        ? 'Picture over the video'
+        : item.type === 'wave'
+          ? 'Sound wave over the video'
+          : 'Video over the video'} ·
       <span class="len">{length.toFixed(2)} s</span>
     </div>
   </div>
@@ -70,7 +108,7 @@
       value={item.start}
       commit={(t) => app.edit(moveOverlayItem(item.id, t))}
     />
-    {#if item.type === 'image'}
+    {#if item.type !== 'video'}
       <TimeField
         label="Duration"
         value={item.duration}
@@ -96,7 +134,7 @@
     <button onclick={() => (actionError = app.edit(moveOverlayItem(item.id, $store.playhead)))}
       >Start at the playhead</button
     >
-    {#if item.type === 'image'}
+    {#if item.type !== 'video'}
       <button onclick={() => (actionError = app.edit(showOverlayForWholeVideo(item.id)))}
         >Show for the whole video</button
       >
@@ -135,6 +173,22 @@
     />
   </div>
   <div class="prop-row">
+    <NumberField
+      label="Move right"
+      value={item.right ?? 0}
+      unit="%"
+      example="10"
+      commit={(n) => app.edit(setOverlayPlacement(item.id, { right: n }))}
+    />
+    <NumberField
+      label="Move down"
+      value={item.down ?? 0}
+      unit="%"
+      example="10"
+      commit={(n) => app.edit(setOverlayPlacement(item.id, { down: n }))}
+    />
+  </div>
+  <div class="prop-row">
     <span class="prop-label" id="over-place-{item.id}">Place on the screen</span>
     <!-- A small screen: click where the picture goes (the nine places, as for text). -->
     <div class="prop-wide place">
@@ -152,7 +206,104 @@
       </div>
     </div>
   </div>
-  <p class="hint">It keeps its shape. The margin is the gap to the edges it is placed against.</p>
+  {#if other}
+    <div class="prop-buttons">
+      <button
+        title={item.above
+          ? `Show ${other} on top of this where they cover each other`
+          : `Show this on top of ${other} where they cover each other`}
+        onclick={() => (actionError = app.edit(swapOverlay(item.id, !item.above)))}
+        >{item.above ? 'Put behind' : 'Bring in front of'} {other}</button
+      >
+    </div>
+  {/if}
+  <p class="hint">
+    It keeps its shape. The margin is the gap to the edges it is placed against. Move right and Move
+    down (in % of the screen; a minus moves it left or up) put it on a spot; it stays on the screen.
+  </p>
+</section>
+
+{#if item.type === 'wave'}
+  <section>
+    <h3>Sound wave <span class="syl">11.1</span></h3>
+    <div class="prop-row">
+      <span class="prop-label">Sound of</span>
+      <select
+        aria-label="Sound of"
+        value={String(item.track)}
+        onchange={(e) =>
+          (actionError = app.edit(
+            setSoundWave(item.id, { track: Number(e.currentTarget.value) as AudioTrackIndex }),
+          ))}
+      >
+        {#each AUDIO_TRACK_NAMES as name, track (name)}
+          <option value={String(track)}>{name} track</option>
+        {/each}
+      </select>
+    </div>
+    <div class="prop-row">
+      <span class="prop-label">Colour</span>
+      <div class="prop-wide colour">
+        <ColourPicker
+          label="Wave colour"
+          text={item.colour.toUpperCase()}
+          value={item.colour}
+          onchange={(colour) => app.edit(setSoundWave(item.id, { colour }))}
+        />
+      </div>
+    </div>
+    <p class="hint">
+      It moves with the sound of that track, as podcast clips show a voice. The width sets its size
+      (it is a quarter as tall as it is wide).
+    </p>
+  </section>
+{/if}
+
+<section>
+  <h3>Movement <span class="syl">11.1</span></h3>
+  <div class="prop-row">
+    <span class="prop-label">Comes in</span>
+    <select
+      aria-label="Comes in"
+      value={item.entrance ?? 'none'}
+      onchange={(e) =>
+        motion({
+          entrance:
+            e.currentTarget.value === 'none' ? null : (e.currentTarget.value as OverlayMove),
+        })}
+    >
+      <option value="none">Appears</option>
+      {#each OVERLAY_MOVES as [value, name] (value)}
+        <option {value}>{name}</option>
+      {/each}
+    </select>
+  </div>
+  <div class="prop-row">
+    <span class="prop-label">Goes out</span>
+    <select
+      aria-label="Goes out"
+      value={item.exit ?? 'none'}
+      onchange={(e) =>
+        motion({
+          exit: e.currentTarget.value === 'none' ? null : (e.currentTarget.value as OverlayMove),
+        })}
+    >
+      <option value="none">Disappears</option>
+      {#each OVERLAY_MOVES as [value, , name] (value)}
+        <option {value}>{name}</option>
+      {/each}
+    </select>
+  </div>
+  {#if item.entrance || item.exit}
+    <div class="prop-row">
+      <TimeField
+        label="Movement time"
+        value={item.moveSeconds ?? DEFAULT_MOVE_SECONDS}
+        commit={(t) => app.edit(setOverlayMotion(item.id, { moveSeconds: t }))}
+      />
+    </div>
+  {/if}
+  <p class="hint">It slides in from an edge or grows where it is placed, and slows into place.</p>
 </section>
 
 <section>
@@ -205,6 +356,8 @@
     <p class="hint">Off at first, so it does not talk over the main video.</p>
   </section>
 {/if}
+
+{#key item.id}<GroupWith {app} id={item.id} />{/key}
 
 <section>
   <Why tool="overlay" />
@@ -260,6 +413,10 @@
     border: 1px solid var(--line-strong);
     border-radius: 3px;
     padding: 0 4px;
+  }
+  /* One under the other: "Show for the whole video" is too long for half a narrow panel. */
+  .prop-buttons {
+    --n: 1;
   }
   .prop-buttons button {
     font-size: 12px;

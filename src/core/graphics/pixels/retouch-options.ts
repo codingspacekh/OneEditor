@@ -34,6 +34,11 @@ export interface RetouchOptions {
   pupilSize: number;
   /** Red eye: how much the red pupil is darkened, % (0–100). */
   darken: number;
+  /**
+   * SG53: heal as a spot heal: each stroke copies from round the spot by itself (no Alt-click
+   * first): dust and specks on an old photo, a click each.
+   */
+  spot?: boolean;
   /** Clone and heal: the point copied from (image px), Alt-clicked. */
   source?: { x: number; y: number };
   /** Clone and heal, aligned: from where it is painted to the source (image px), once set. */

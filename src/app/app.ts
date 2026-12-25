@@ -5,13 +5,15 @@ import {
   addAudioItem,
   addMainItem,
   addTextItem,
+  addTextItems,
   importMedia as importMediaCommand,
   relinkMedia,
   removeItem,
 } from './commands.ts';
 import { createAnimationApp, GRAPHIC_KIND } from './animation.ts';
 import { addOverlayItem } from './overlay-commands.ts';
-import { createOverlayItem } from '../core/model/overlay.ts';
+import { createOverlayItem, createSoundWave, overlappingOverlays } from '../core/model/overlay.ts';
+import { formatSubtitles, parseSubtitles, subtitleFormat } from '../core/text/subtitles.ts';
 import { createAudioApp, SILENT_OUTPUT, type AudioOutput } from './audio.ts';
 import { createLearnApp } from './learn.ts';
 import { createGraphicsLearnApp } from './learn-graphics.ts';
@@ -458,6 +460,46 @@ export function createApp({
     patch({ message: { kind: 'error', text: full } });
   }
 
+  /** V13, SG48: choose a sound file and put it at the playhead on one of these tracks. */
+  async function chooseSound(tracks?: readonly AudioTrackIndex[], full?: string): Promise<void> {
+    const [path] = await dialogs.openMedia();
+    if (!path) return;
+    try {
+      let asset = present().media.find((m) => m.path === path);
+      if (!asset) {
+        const info = await engine.probe(path);
+        if (info.kind !== 'audio') {
+          patch({ message: { kind: 'error', text: 'Choose a sound file, such as an MP3.' } });
+          return;
+        }
+        asset = assetFromProbe(path, info);
+        run(importMediaCommand(asset));
+        void prepare(asset, info);
+      }
+      placeSound(asset, tracks, full);
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  /**
+   * SG44: what a new caption, subtitle or credits takes from the last one of its kind: its
+   * style, fades, entrance and exit, or nothing if there is none.
+   */
+  function lastOfKind(kind: TextItem['kind']): Partial<TextItem> {
+    const last = present().timeline.text.findLast((t) => t.kind === kind);
+    if (!last) return {};
+    const { style, fadeIn, fadeOut, entrance, exit, scroll } = last;
+    return {
+      style,
+      ...(fadeIn !== undefined ? { fadeIn } : {}),
+      ...(fadeOut !== undefined ? { fadeOut } : {}),
+      ...(entrance !== undefined ? { entrance } : {}),
+      ...(exit !== undefined ? { exit } : {}),
+      ...(scroll !== undefined ? { scroll } : {}),
+    };
+  }
+
   /** One picture per title slide with words and per caption, subtitle or credits item. */
   async function drawTextImages(project: Project): Promise<Record<Id, TextImage>> {
     const frame = { width: project.settings.width, height: project.settings.height };
@@ -492,6 +534,15 @@ export function createApp({
       };
     }
     return images;
+  }
+
+  /** SG80: the size of every picture and video known from its probe, for the export. */
+  function mediaSizes(): Record<Id, { width: number; height: number }> {
+    const sizes: Record<Id, { width: number; height: number }> = {};
+    for (const [id, status] of Object.entries(store.get().assets)) {
+      if (status.size) sizes[id] = status.size;
+    }
+    return sizes;
   }
 
   /** Audio mode (A1–A18): its own tracks, selection and undo history. */
@@ -843,6 +894,7 @@ export function createApp({
         const output = await engine.renderFrame(project, time, wanted, {
           projectDir: projectPath ? dirOf(projectPath) : '/',
           textImages: await drawTextImages(project),
+          mediaSizes: mediaSizes(),
         });
         const info = await engine.probe(output);
         const made = assetFromProbe(output, info);
@@ -921,32 +973,123 @@ export function createApp({
         );
         const before = present();
         run(addOverlayItem(item));
-        if (present() !== before) patch({ selection: item.id });
+        if (present() !== before) {
+          patch({ selection: item.id });
+          return;
+        }
+        // SG81: both places over the video are taken then: say which, and select nothing, so
+        // the next setting typed does not change the one that was selected.
+        const track = before.timeline.overlay ?? [];
+        const busy = overlappingOverlays([...track, item], item.id);
+        const name = (o: (typeof track)[number]) =>
+          o.type === 'wave'
+            ? 'a sound wave'
+            : fileNameOf(before.media.find((m) => m.id === o.assetId)?.path ?? '');
+        if (busy.length >= 2) {
+          patch({
+            selection: null,
+            message: {
+              kind: 'error',
+              text: `${fileNameOf(asset.path)} was not added: ${busy.map(name).join(' and ')} are already over the video at ${start.toFixed(2)} s. Move the playhead to a free time, or make one of them shorter.`,
+            },
+          });
+        } else {
+          patch({ selection: null });
+        }
       } catch (error) {
         showError(error);
       }
     },
 
-    /** V13 "Add music at the current point": choose a sound file; it starts at the playhead. */
-    async addMusic(): Promise<void> {
-      const [path] = await dialogs.openMedia();
+    /**
+     * SG86: a sound wave over the video at the playhead until the video ends, drawing the
+     * voiceover (or the first track with a sound), then selected.
+     */
+    addSoundWave(): void {
+      const p = present();
+      const start = store.get().playhead;
+      const left = mainTrackDuration(p.timeline.main) - start;
+      if (left < MIN_DURATION) {
+        patch({
+          message: {
+            kind: 'error',
+            text: 'Move the playhead onto the video (or add a clip) to put a sound wave over it.',
+          },
+        });
+        return;
+      }
+      const audio = p.timeline.audio;
+      const track = ([1, 0, 2, 3] as const).find((t) => (audio[t] ?? []).length > 0) ?? 1;
+      const wave = createSoundWave(start, left, track);
+      const before = present();
+      run(addOverlayItem(wave));
+      if (present() !== before) patch({ selection: wave.id });
+      else patch({ selection: null });
+    },
+
+    /** SG45: subtitles from an SRT or VTT file, one per cue, as one step. */
+    async importSubtitles(): Promise<void> {
+      const path = await dialogs.openSubtitles();
       if (!path) return;
       try {
-        let asset = present().media.find((m) => m.path === path);
-        if (!asset) {
-          const info = await engine.probe(path);
-          if (info.kind !== 'audio') {
-            patch({ message: { kind: 'error', text: 'Choose a sound file, such as an MP3.' } });
-            return;
-          }
-          asset = assetFromProbe(path, info);
-          run(importMediaCommand(asset));
-          void prepare(asset, info);
-        }
-        placeSound(asset);
+        const cues = parseSubtitles(await files.read(path));
+        const style = lastOfKind('subtitle');
+        const items = cues.map((c) => ({
+          ...createTextItem('subtitle', c.text, c.start),
+          ...style,
+          duration: Math.max(MIN_DURATION, c.end - c.start),
+        }));
+        run(addTextItems(items, 'Import subtitles'));
+        patch({
+          message: {
+            kind: 'info',
+            text: `Added ${items.length} subtitle${items.length === 1 ? '' : 's'} from ${fileNameOf(path)}.`,
+          },
+        });
       } catch (error) {
         showError(error);
       }
+    },
+
+    /** SG45: the subtitles saved as an SRT or VTT file (for a video site). */
+    async exportSubtitles(): Promise<void> {
+      const subs = present().timeline.text.filter((t) => t.kind === 'subtitle');
+      if (!subs.length) {
+        patch({
+          message: {
+            kind: 'error',
+            text: 'There are no subtitles to export. Add subtitles (or import a subtitle file) first.',
+          },
+        });
+        return;
+      }
+      const { projectPath } = store.get();
+      const path = await dialogs.saveSubtitles(
+        projectPath ? fileNameOf(projectPath).replace(/\.mve$/i, '') : present().name,
+      );
+      if (!path) return;
+      try {
+        const cues = subs.map((t) => ({ start: t.start, end: t.start + t.duration, text: t.text }));
+        await files.write(path, formatSubtitles(cues, subtitleFormat(path)));
+        patch({
+          message: { kind: 'info', text: `Saved ${subs.length} subtitles to ${fileNameOf(path)}.` },
+        });
+      } catch (error) {
+        showError(error);
+      }
+    },
+
+    /** SG48 "Add voiceover at the current point": a sound file on the voiceover track at the playhead. */
+    async addVoiceover(): Promise<void> {
+      await chooseSound(
+        [1],
+        'There is no free space on the voiceover track at the playhead. Move the playhead or delete a sound first.',
+      );
+    },
+
+    /** V13 "Add music at the current point": choose a sound file; it starts at the playhead. */
+    async addMusic(): Promise<void> {
+      await chooseSound();
     },
 
     /** X8: a built-in sound effect at the playhead, on effects track 1 (or 2 when 1 is busy). */
@@ -991,7 +1134,11 @@ export function createApp({
 
     /** V4, V5: a caption, subtitle or credits at the playhead, ready to edit. */
     addText(kind: TextItem['kind']): void {
-      const item = createTextItem(kind, NEW_TEXT[kind], store.get().playhead);
+      // SG44: it starts with the style (and words, effects) of the last one of its kind.
+      const item = {
+        ...createTextItem(kind, NEW_TEXT[kind], store.get().playhead),
+        ...lastOfKind(kind),
+      };
       run(addTextItem(item));
       patch({ selection: item.id });
     },
@@ -1085,6 +1232,7 @@ export function createApp({
           projectDir: dir ? dirOf(dir) : '/',
           textImages: await drawTextImages(project),
           format,
+          mediaSizes: mediaSizes(),
         });
         exportJob = job;
         await job.done;

@@ -234,6 +234,29 @@ export function drawingActions(ctx: AnimationContext) {
       return edit(cmd.setProperties(ids, patchValues, store.get().frame));
     },
 
+    /**
+     * SUGGESTIONS 26: the box of a text whose font has now loaded, measured again. It belongs to
+     * the edit that chose the font, so it is no undo step of its own; a text changed, undone or
+     * deleted since `was` is left alone.
+     */
+    refitText(was: TextObject, measure: MeasureText): void {
+      const found = findObject(present(), was.id);
+      if (!found) return;
+      const { frame } = store.get();
+      const now = objectAt(found.object, frame);
+      const same = (['text', 'font', 'size', 'bold', 'italic', 'width', 'height'] as const).every(
+        (key) => now.kind === 'text' && now[key] === was[key],
+      );
+      if (!same) return;
+      const box = measure(now as TextObject);
+      if (box.width === now.width && box.height === now.height) return;
+      const change = cmd.setProperties([was.id], box, frame);
+      store.update((s) => ({
+        ...s,
+        history: { ...s.history, present: change.apply(s.history.present) },
+      }));
+    },
+
     /** AN4: the selected text becomes one object per letter, all selected. */
     splitText(measure?: MeasureText): void {
       const [id] = liveSelection();
@@ -360,11 +383,16 @@ export function drawingActions(ctx: AnimationContext) {
       return error;
     },
 
+    /** The selected groups taken apart: their parts (and what else was selected) stay selected. */
     ungroup(): void {
       const ids = liveSelection();
       if (!ids.length) return;
       const before = present();
-      if (run(cmd.ungroupObjects(ids)) && present() !== before) patch({ selection: [] });
+      const parts = ids.flatMap((id) => {
+        const object = findObject(before, id)?.object;
+        return object?.kind === 'group' ? object.children.map((child) => child.id) : [id];
+      });
+      if (run(cmd.ungroupObjects(ids)) && present() !== before) patch({ selection: parts });
     },
 
     /**

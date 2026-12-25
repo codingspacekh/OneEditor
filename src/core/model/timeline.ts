@@ -11,6 +11,7 @@ import type {
   ImageClip,
   MainItem,
   MediaAsset,
+  SpeedRamp,
   TextItem,
   TitleSlide,
   VideoClip,
@@ -20,6 +21,8 @@ import type {
 export const MIN_DURATION: Seconds = 0.1;
 export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 4;
+/** SG85: a clip without sound (or with its sound removed) may play up to this fast (time-lapse). */
+export const MAX_SPEED_SILENT = 16;
 const EPSILON = 1e-9;
 
 export interface LaidOutItem {
@@ -95,12 +98,57 @@ export function trimVideo(
   return { ...clip, in: range.in, out: range.out };
 }
 
-export function setVideoSpeed(clip: VideoClip, speed: number): VideoClip {
-  if (!(speed >= MIN_SPEED && speed <= MAX_SPEED)) {
-    throw new EditError(`Speed must be between ${MIN_SPEED}× and ${MAX_SPEED}×.`);
+/**
+ * One speed for the whole clip (V14); it replaces a speed ramp. Up to 4× with sound; SG85: a
+ * clip that is `silent` (no sound, or its sound removed) up to 16×.
+ */
+export function setVideoSpeed(clip: VideoClip, speed: number, silent = false): VideoClip {
+  if (!(speed >= MIN_SPEED && speed <= MAX_SPEED_SILENT)) {
+    const max = silent ? MAX_SPEED_SILENT : MAX_SPEED;
+    throw new EditError(`Speed must be between ${MIN_SPEED}× and ${max}×.`);
+  }
+  if (speed > MAX_SPEED && !silent) {
+    throw new EditError(
+      `Above ${MAX_SPEED}× a clip plays without sound: tick Remove sound first (on the Audio tab), or choose ${MAX_SPEED}× or less.`,
+    );
   }
   assertMinDuration((clip.out - clip.in) / speed);
-  return { ...clip, speed };
+  const changed: VideoClip = { ...clip, speed };
+  delete changed.ramp;
+  return changed;
+}
+
+/**
+ * SG51: the speed glides from `ramp.from` to `ramp.to` across the clip; `speed` becomes their
+ * average, so the clip's length is still (out − in) / speed. Equal speeds, or null, leave one
+ * speed (null keeps the average).
+ */
+export function setSpeedRamp(clip: VideoClip, ramp: SpeedRamp | null): VideoClip {
+  const plain: VideoClip = { ...clip };
+  delete plain.ramp;
+  if (!ramp) return plain;
+  const ok = (v: number) => v >= MIN_SPEED && v <= MAX_SPEED_SILENT;
+  if (!(ok(ramp.from) && ok(ramp.to))) {
+    throw new EditError(`A speed ramp must go between ${MIN_SPEED}× and ${MAX_SPEED_SILENT}×.`);
+  }
+  const speed = (ramp.from + ramp.to) / 2;
+  assertMinDuration((clip.out - clip.in) / speed);
+  if (Math.abs(ramp.from - ramp.to) < EPSILON) return { ...plain, speed: ramp.from };
+  return { ...plain, speed, ramp: { from: ramp.from, to: ramp.to } };
+}
+
+/** SG51: how fast the clip plays `offset` seconds after its start (timeline time). */
+export function rampSpeedAt(clip: VideoClip, offset: Seconds): number {
+  if (!clip.ramp) return clip.speed;
+  const { from, to } = clip.ramp;
+  return from + ((to - from) * offset) / itemDuration(clip);
+}
+
+/** SG51: the seconds of the source played `offset` seconds after the clip's start (from `in`). */
+export function rampSourceTime(clip: VideoClip, offset: Seconds): Seconds {
+  if (!clip.ramp) return offset * clip.speed;
+  const { from, to } = clip.ramp;
+  return from * offset + ((to - from) * offset * offset) / (2 * itemDuration(clip));
 }
 
 export function setItemDuration<T extends ImageClip | TitleSlide | TextItem>(
@@ -127,7 +175,17 @@ export function splitMainItem(
   const first = item.fade ? { fade: { ...item.fade, out: 0 } } : {};
   const second = item.fade ? { fade: { ...item.fade, in: 0 } } : {};
   if (item.type === 'video' && rest.type === 'video') {
-    const cut = item.in + offset * item.speed;
+    const cut = item.in + rampSourceTime(item, offset);
+    if (item.ramp) {
+      // SG51: each part ramps on from where the other stops.
+      const middle = rampSpeedAt(item, offset);
+      const part = (clip: VideoClip, from: number, to: number): VideoClip =>
+        setSpeedRamp({ ...clip, speed: (from + to) / 2 }, { from, to });
+      return [
+        part({ ...item, ...first, id: idA, out: cut }, item.ramp.from, middle),
+        part({ ...rest, ...second, id: idB, in: cut }, middle, item.ramp.to),
+      ];
+    }
     return [
       { ...item, ...first, id: idA, out: cut },
       { ...rest, ...second, id: idB, in: cut },
@@ -157,7 +215,14 @@ function joinedLook(a: MainItem, b: MainItem): { fade?: ClipFade } {
 export function joinMainItems(a: MainItem, b: MainItem): MainItem {
   const sameFilters = JSON.stringify(a.effects ?? []) === JSON.stringify(b.effects ?? []);
   if (sameFilters && a.type === 'video' && b.type === 'video' && continuesVideo(a, b)) {
-    return { ...a, ...joinedLook(a, b), out: b.out };
+    const joined: VideoClip = { ...a, ...joinedLook(a, b), out: b.out };
+    // SG51: two parts of one ramp are that ramp again.
+    return a.ramp && b.ramp
+      ? setSpeedRamp(
+          { ...joined, speed: (a.ramp.from + b.ramp.to) / 2 },
+          { from: a.ramp.from, to: b.ramp.to },
+        )
+      : joined;
   }
   if (
     sameFilters &&
@@ -276,10 +341,23 @@ function continuesVideo(a: VideoClip, b: VideoClip): boolean {
   return (
     a.assetId === b.assetId &&
     sameTurn(a, b) &&
-    a.speed === b.speed &&
+    sameSpeed(a, b) &&
     a.muted === b.muted &&
     a.volume === b.volume &&
     Math.abs(a.out - b.in) < EPSILON
+  );
+}
+
+/** The same speed, or (SG51) one ramp: the second part starts as fast, and speeds up as fast. */
+function sameSpeed(a: VideoClip, b: VideoClip): boolean {
+  if (!a.ramp && !b.ramp) return a.speed === b.speed;
+  if (!a.ramp || !b.ramp) return false;
+  const slope = (c: VideoClip & { ramp: SpeedRamp }) => (c.ramp.to - c.ramp.from) / itemDuration(c);
+  return (
+    Math.abs(a.ramp.to - b.ramp.from) < 1e-6 &&
+    Math.abs(
+      slope(a as VideoClip & { ramp: SpeedRamp }) - slope(b as VideoClip & { ramp: SpeedRamp }),
+    ) < 1e-6
   );
 }
 

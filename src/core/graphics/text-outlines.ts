@@ -18,6 +18,7 @@ import type {
   TweenProperty,
 } from '../animation/types.ts';
 import { EditError } from '../model/errors.ts';
+import { textDrop } from '../text/fonts.ts';
 import { newId } from '../model/factory.ts';
 import { glyphsOf, whyNoGlyphs, widthsOf, type FontGlyphs, type GlyphCommand } from './glyphs.ts';
 
@@ -152,7 +153,8 @@ export function letterOutlines(
 ): LetterOutline[] {
   const off = offsetInBox(t, widthOf);
   const half = lineHeightOf(t) / 2;
-  const baseline = glyphs.top * t.size - half;
+  // SG64: as the stage draws them, a tall font's letters a little lower.
+  const baseline = glyphs.top * t.size - half + textDrop(t);
   return placeLetters(t, widthOf).flatMap((l) => {
     const a = (l.angle * Math.PI) / 180;
     const [cos, sin] = [Math.cos(a), Math.sin(a)];

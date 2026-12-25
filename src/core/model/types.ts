@@ -88,6 +88,16 @@ export interface ClipTurn {
   flipV?: boolean;
 }
 
+/**
+ * SG51: the speed changes smoothly from `from` to `to` across the clip (linearly in timeline
+ * time). The clip's `speed` is then their average, so its length is still (out − in) / speed.
+ * Its own sound is not heard during a ramp.
+ */
+export interface SpeedRamp {
+  from: number;
+  to: number;
+}
+
 /** A video clip plays the source from `in` to `out` at `speed`. */
 export interface VideoClip extends ClipLook, ClipTurn {
   type: 'video';
@@ -98,6 +108,8 @@ export interface VideoClip extends ClipLook, ClipTurn {
   speed: number;
   muted: boolean;
   volume: number;
+  /** SG51: a smooth speed change instead of one speed; absent: plays at `speed` throughout. */
+  ramp?: SpeedRamp;
 }
 
 export interface ImageClip extends ClipLook, ClipTurn {
@@ -126,6 +138,10 @@ export interface TextStyle {
   italic: boolean;
   align: 'left' | 'centre' | 'right';
   position: TextPosition;
+  /** Moved down from `position`, in % of the frame's height (minus: up). */
+  down?: number;
+  /** SG47: moved right from `position`, in % of the frame's width (minus: left). */
+  right?: number;
   /** Readability (V6). */
   shadow?: boolean;
   outline?: boolean;
@@ -209,6 +225,8 @@ export interface TextItem extends TextEffects {
   style: TextStyle;
   /** Credits scroll up from the bottom (V5). */
   scroll?: boolean;
+  /** SG87: moves, is timed and fades with the other items of the same group (a lower third). */
+  group?: Id;
 }
 
 /** A sound file on the music or voiceover track: plays the source from `in` to `out` from `start` (V13). */
@@ -223,6 +241,11 @@ export interface AudioItem {
   fadeOut: Seconds;
   /** Music only: 6 dB quieter while the voiceover plays. */
   duck?: boolean;
+  /**
+   * SG46: what the music is lowered under when `duck` is on: the clips' own sound (an
+   * interview), or both it and the voiceover. Absent: the voiceover.
+   */
+  duckUnder?: 'clips' | 'both';
   /** 0.25–4, pitch kept; missing = 1 (V13 like V14). */
   speed?: number;
   /** V13: quieter or louder between two times; absent (not saved) when there are none. */
@@ -250,29 +273,47 @@ export interface OverlayPlacement {
   widthPercent: number;
   /** Pixels (of the project's frame) between it and the edges it is placed against. */
   margin: number;
+  /** SG83: moved right from its place, in % of the frame's width (minus: left); kept on screen. */
+  right?: number;
+  /** SG83: moved down from its place, in % of the frame's height (minus: up); kept on screen. */
+  down?: number;
 }
+
+/** SG49: how a picture or video over the video comes in (or goes out). */
+export type OverlayMove = 'slide-left' | 'slide-right' | 'slide-top' | 'slide-bottom' | 'grow';
 
 interface OverlayBase extends OverlayPlacement {
   id: Id;
-  assetId: Id;
   /** When it appears (timeline time). */
   start: Seconds;
+  /** On the second track, in front of what shows at the same time. Absent: on the first. */
+  above?: boolean;
   /** 1 = solid, 0.5 = half see-through. */
   opacity: number;
   /** Absent: no fade. */
   fadeIn?: Seconds;
   fadeOut?: Seconds;
+  /** SG49: it slides in or grows at its start; absent: it just appears. */
+  entrance?: OverlayMove;
+  /** SG49: it slides out or shrinks at its end; absent: it just goes. */
+  exit?: OverlayMove;
+  /** SG49: how long the entrance and the exit take; absent: 1 s. */
+  moveSeconds?: Seconds;
+  /** SG87: moves, is timed and fades with the other items of the same group (a lower third). */
+  group?: Id;
 }
 
 /** V20: a picture over the video, e.g. a logo in a corner. */
 export interface OverlayPicture extends OverlayBase {
   type: 'image';
+  assetId: Id;
   duration: Seconds;
 }
 
 /** V20: a video over the video (picture-in-picture), playing the source from `in` to `out`. */
 export interface OverlayVideo extends OverlayBase {
   type: 'video';
+  assetId: Id;
   in: Seconds;
   out: Seconds;
   /** Its own sound: off unless the student turns it on. */
@@ -280,7 +321,22 @@ export interface OverlayVideo extends OverlayBase {
   volume: number;
 }
 
-export type OverlayItem = OverlayPicture | OverlayVideo;
+/**
+ * SG86: a moving sound wave of one audio track over the video (an audiogram). It is as wide as
+ * `widthPercent` of the frame and a quarter as tall.
+ */
+export interface OverlayWave extends OverlayBase {
+  type: 'wave';
+  /** The audio track it draws: 0 music, 1 voiceover, 2 and 3 sound effects. */
+  track: AudioTrackIndex;
+  /** #rrggbb. */
+  colour: string;
+  duration: Seconds;
+}
+
+export type OverlayItem = OverlayPicture | OverlayVideo | OverlayWave;
+/** A picture or video over the video: an overlay that shows a media file. */
+export type OverlayMedia = OverlayPicture | OverlayVideo;
 
 /** Video mode's audio tracks: music, voiceover and, when used, two sound effects tracks. */
 export type AudioTracks = [AudioItem[], AudioItem[], ...AudioItem[][]];

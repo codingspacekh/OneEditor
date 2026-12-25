@@ -15,6 +15,8 @@ function eachTile(doc: AnimationDoc, visit: (tile: Uint8ClampedArray) => void): 
     if (!pixels) continue;
     for (const t of pixels.bitmap.tiles) if (t) visit(t);
     if (pixels.mask) for (const t of pixels.mask.tiles) if (t) visit(t);
+    // SG59: a layer's original pixels are held too.
+    if (pixels.original) for (const t of pixels.original.bitmap.tiles) if (t) visit(t);
   }
 }
 

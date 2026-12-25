@@ -10,7 +10,7 @@ import type { Command } from '../history.ts';
 import type { Point } from '../../core/animation/geometry.ts';
 import type { AnimationDoc, PixelContent } from '../../core/animation/types.ts';
 import { createStroke, type StrokePoint } from '../../core/graphics/pixels/brush.ts';
-import { healStroke, healedSource } from '../../core/graphics/pixels/heal.ts';
+import { healStroke, healedSource, spotOffset } from '../../core/graphics/pixels/heal.ts';
 import { changePixels, pixelLayerOf } from '../../core/graphics/pixels/layers.ts';
 import { drawnPixelLayers } from '../../core/graphics/pixels/merge.ts';
 import {
@@ -53,6 +53,8 @@ const LABELS: Record<RetouchBrushTool, string> = {
 
 const NO_SOURCE =
   'First Alt-click (Option-click on a Mac) the place to copy from, then paint over what to cover.';
+const NO_ROOM =
+  'There is no room round the spot to copy from: use a smaller brush, or Alt-click a source and untick Spot.';
 const CHANGED = 'The layer changed while it was being worked on. Do it again.';
 /** A drag shorter than this (image px) is a click for red eye. */
 const CLICK = 4;
@@ -119,6 +121,14 @@ export function retouchActions(ctx: AnimationContext) {
     return compositeSource(drawnPixelLayers(ctx.present()), { x: 0, y: 0, width, height });
   }
 
+  /** SG53: where a spot heal may copy from: the layer's pixels, or the whole image. */
+  function spotWithin(t: Target) {
+    if (t.mask || options().sample === 'layer')
+      return { x: t.place.x, y: t.place.y, width: t.raster.width, height: t.raster.height };
+    const { width, height } = ctx.present().stage;
+    return { x: 0, y: 0, width, height };
+  }
+
   /** The retouching tool whose settings change: the one chosen, else the clone stamp. */
   const retouchTool = (): RetouchBrushTool => {
     const tool = ctx.store.get().tool;
@@ -142,7 +152,9 @@ export function retouchActions(ctx: AnimationContext) {
 
     /** Aligned, what is copied from, the strengths, red eye's pupil size and darkening. */
     setRetouch(
-      change: Partial<Pick<RetouchOptions, 'aligned' | 'sample' | 'pupilSize' | 'darken'>> & {
+      change: Partial<
+        Pick<RetouchOptions, 'aligned' | 'sample' | 'pupilSize' | 'darken' | 'spot'>
+      > & {
         strength?: Partial<RetouchOptions['strength']>;
       },
     ): string | null {
@@ -202,7 +214,9 @@ export function retouchActions(ctx: AnimationContext) {
       }
       const o = options();
       const copies = tool === 'clone' || tool === 'heal';
-      if (copies && !o.source) {
+      // SG53: a spot heal finds its source round the spot.
+      const spot = tool === 'heal' && o.spot === true;
+      if (copies && !spot && !o.source) {
         ctx.showError(new EditError(NO_SOURCE));
         return null;
       }
@@ -221,7 +235,23 @@ export function retouchActions(ctx: AnimationContext) {
       let offset = { dx: 0, dy: 0 };
       let source: PixelSource | null = null;
       let hooks: Partial<Parameters<typeof createStroke>[0]>;
-      if (copies) {
+      if (spot) {
+        source = sourceFor(t);
+        const r = Math.ceil(brush.size / 2);
+        const area = {
+          x: Math.round(point.x) - r,
+          y: Math.round(point.y) - r,
+          width: 2 * r,
+          height: 2 * r,
+        };
+        const found = spotOffset(source, area, spotWithin(t));
+        if (!found) {
+          ctx.showError(new EditError(NO_ROOM));
+          return null;
+        }
+        offset = found;
+        hooks = { painter: clonePainter(source, t.place, offset, t.raster.channels) };
+      } else if (copies) {
         const from = o.source!;
         offset =
           o.aligned && o.offset
@@ -257,6 +287,16 @@ export function retouchActions(ctx: AnimationContext) {
           if (tool === 'heal') {
             const weights = stroke.weights();
             if (weights) {
+              // SG53: the source looked for again round all the stroke covered.
+              if (spot) {
+                const area = {
+                  x: weights.x + t.place.x,
+                  y: weights.y + t.place.y,
+                  width: weights.width,
+                  height: weights.height,
+                };
+                offset = spotOffset(source!, area, spotWithin(t)) ?? offset;
+              }
               const healed = healStroke(t.raster, t.place, source!, offset, weights, sel);
               stroke.repaint(
                 clonePainter(

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   // Audio mode tracks (screens 13, 14; A1, A2, A5): a header per track (mute, solo, gain, pan),
   // a ruler, and each track's clips with their waveforms. Clips work as on the video timeline:
   // click to select, drag to move, drag an edge to trim, Split / Join / Delete on the bar. The
@@ -28,6 +29,15 @@
   const SNAP_PX = 8;
   /** A press that moves less than this is a click, not a drag. */
   const CLICK_PX = 3;
+  /** An exact gain or pan: kept between ±`most`; words that are not a number change nothing. */
+  function typed(e: Event, now: number, most: number, set: (n: number) => void): void {
+    const box = e.currentTarget as HTMLInputElement;
+    const words = box.value.trim().replace('−', '-');
+    const n = words === '' ? NaN : Number(words);
+    const next = Number.isFinite(n) ? Math.max(-most, Math.min(most, n)) : now;
+    box.value = String(next);
+    if (next !== now) set(next);
+  }
   const heightOf = (t: AudioTrack) => (t.channelCount === 2 ? 136 : 128);
 
   let scroller: HTMLDivElement | undefined = $state();
@@ -104,6 +114,16 @@
     };
     tick();
     return () => cancelAnimationFrame(frame);
+  });
+
+  // Skip to start: scroll to the playhead if it is out of sight (it is not playing).
+  $effect(() => {
+    void ui.playheadAsked;
+    untrack(() => {
+      const x = playhead * pps;
+      if (scroller && (x < scroller.scrollLeft || x > scroller.scrollLeft + viewWidth - 20))
+        scroller.scrollLeft = Math.max(0, x - 40);
+    });
   });
 
   function zoom(to: number): void {
@@ -434,6 +454,15 @@
                 title="{t.gain} dB"
                 onchange={(e) => audio.setTrack(t.id, { gain: Number(e.currentTarget.value) })}
               />
+              <input
+                class="exact"
+                type="text"
+                inputmode="decimal"
+                value={String(t.gain)}
+                aria-label="Exact gain of {t.name}"
+                title="Gain in dB, −36 to 36: type a number and press Enter"
+                onchange={(e) => typed(e, t.gain, 36, (gain) => audio.setTrack(t.id, { gain }))}
+              />
             </label>
             <label class="slider">
               <span>L</span>
@@ -441,12 +470,24 @@
                 type="range"
                 min="-1"
                 max="1"
-                step="0.1"
+                step="0.01"
                 value={t.pan}
                 aria-label="Pan of {t.name}"
                 onchange={(e) => audio.setTrack(t.id, { pan: Number(e.currentTarget.value) })}
               />
               <span>R</span>
+              <input
+                class="exact"
+                type="text"
+                inputmode="decimal"
+                value={String(Math.round(t.pan * 100))}
+                aria-label="Exact pan of {t.name}"
+                title="Pan, −100 (all left) to 100 (all right), 0 is the middle: type a number and press Enter"
+                onchange={(e) =>
+                  typed(e, Math.round(t.pan * 100), 100, (pan) =>
+                    audio.setTrack(t.id, { pan: pan / 100 }),
+                  )}
+              />
             </label>
           </div>
           <div
@@ -695,6 +736,15 @@
     flex: 1;
     min-width: 0;
     accent-color: var(--accent);
+  }
+  .slider .exact {
+    flex: none;
+    width: 34px;
+    height: 18px;
+    padding: 0 3px;
+    font: 500 10.5px var(--mono);
+    text-align: right;
+    color: var(--tx-1);
   }
   .a-lane {
     position: relative;

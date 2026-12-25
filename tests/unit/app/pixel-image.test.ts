@@ -91,8 +91,10 @@ describe('M21 GB6: Canvas size in Graphics mode', () => {
     expect(
       s.g.resizeCanvas({ width: 140, height: 100, anchor: 'centre', background: '#000000' }),
     ).toBeNull();
-    expect(s.doc().stage).toMatchObject({ width: 140, height: 100, background: '#000000' });
-    expect(s.doc().layers[0]!.pixels).toMatchObject({ x: 20, y: 10 });
+    // SG60: the black goes only into the new area, on a layer of its own at the bottom.
+    expect(s.doc().stage).toMatchObject({ width: 140, height: 100, background: '#ffffff' });
+    expect(s.doc().layers[0]!.name).toBe('New area');
+    expect(s.doc().layers[1]!.pixels).toMatchObject({ x: 20, y: 10 });
     expect([s.sel().width, s.sel().height]).toEqual([140, 100]);
     expect(pixelAt(s.sel(), 60, 40)).toBe(255);
     expect(pixelAt(s.sel(), 40, 30)).toBe(0);

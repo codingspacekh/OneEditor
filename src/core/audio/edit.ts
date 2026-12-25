@@ -330,12 +330,15 @@ export function insertSilence(tx: AudioEdit, sel: Selection, length: Seconds, ne
 
 /**
  * Runs an effect on the selected part of every clip in the selection. The effect may return a
- * different length (Change speed): the clips after it move up or back.
+ * different length (Change speed): the clips after it move up or back. `joined`: clips that touch
+ * are one sound to the effect (an echo sounds on in the silence put after the words); each stays
+ * its own clip, and what is longer goes to the last.
  */
 export function applyToSelection(
   tx: AudioEdit,
   sel: Selection,
   process: (channels: Channels, rate: number) => Channels,
+  { joined = false }: { joined?: boolean } = {},
 ): void {
   needRange(sel);
   const { rate } = tx.doc;
@@ -343,16 +346,35 @@ export function applyToSelection(
   const b = toSamples(sel.end, rate);
   let applied = false;
   for (const t of selectedTracks(tx.doc, sel)) {
-    // Last clip first, so moving the later clips never moves one still to be done.
-    for (const clip of clipsInOrder(t).reverse()) {
+    const runs: { clip: AudioClip; from: number; to: number; end: number }[][] = [];
+    for (const clip of clipsInOrder(t)) {
       const { s, e } = span(clip, rate);
       const from = Math.max(a, s) - s;
       const to = Math.min(b, e) - s;
       if (to <= from) continue;
-      const heard = clipChannels(clip).map((c) => c.subarray(from, to));
-      const processed = process(heard, rate);
-      tx.splice(clip.id, from, to - from, processed);
-      const delta = processed[0]!.length - (to - from);
+      const before = runs.at(-1);
+      if (joined && before?.at(-1)!.end === s) before!.push({ clip, from, to, end: e });
+      else runs.push([{ clip, from, to, end: e }]);
+    }
+    // Last first, so moving the later clips never moves one still to be done.
+    for (const parts of runs.reverse()) {
+      const heard = parts.map(({ clip, from, to }) =>
+        clipChannels(clip).map((c) => c.subarray(from, to)),
+      );
+      // A clip on its own is not copied first (a long sound is big).
+      const processed = process(parts.length === 1 ? heard[0]! : concatChannels(...heard), rate);
+      let at = 0;
+      const pieces = parts.map(({ from, to }, i) => {
+        const start = at;
+        at += to - from;
+        const last = i === parts.length - 1;
+        return processed.map((c) =>
+          parts.length === 1 ? c : c.slice(start, last ? undefined : at),
+        );
+      });
+      parts.forEach(({ clip, from, to }, i) => tx.splice(clip.id, from, to - from, pieces[i]!));
+      const { clip } = parts.at(-1)!;
+      const delta = processed[0]!.length - at;
       shiftFrom(tx, t.id, clipEnd(clip, rate), delta / rate, clip.id);
       applied = true;
     }

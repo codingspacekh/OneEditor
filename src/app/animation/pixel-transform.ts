@@ -20,7 +20,9 @@ import {
   pixelsBox,
   snapped,
   transformedBounds,
+  originalOf,
   transformPixels,
+  transformPlan,
   transformSelected,
   translation,
   type FlipAxis,
@@ -98,15 +100,21 @@ export function pixelTransformActions(ctx: AnimationContext) {
     }
     const named = sel ? `${label} (selected pixels)` : label;
     const before = present();
-    const out = transformedBounds(pixelsBox(p), matrix);
-    const work = p.bitmap.width * p.bitmap.height + out.width * out.height;
+    // SG59: the whole layer made from its original pixels when it keeps them.
+    const plan = sel ? null : transformPlan(p, matrix);
+    const source = plan?.from ?? p;
+    const out = transformedBounds(pixelsBox(source), plan?.matrix ?? matrix);
+    const work = source.bitmap.width * source.bitmap.height + out.width * out.height;
     if (work >= PAGE_PIXELS && !(wholeMove(matrix) && !sel)) return inWorker(named, matrix, method);
     let moved: Mask | undefined;
     const refused = edit({
       label: named,
       apply: (doc) =>
         changePixels(doc, layer.id, (q) => {
-          if (!sel) return transformPixels(q, matrix, method);
+          if (!sel) {
+            const now = q === p ? plan! : transformPlan(q, matrix);
+            return now.keep(transformPixels(now.from, now.matrix, method));
+          }
           const done = transformSelected(q, sel, matrix, method);
           moved = done.selection;
           return done.pixels;
@@ -131,20 +139,23 @@ export function pixelTransformActions(ctx: AnimationContext) {
       return (error as Error).message;
     }
     const p = layer.pixels;
+    // SG59: the whole layer made from its original pixels when it keeps them.
+    const plan = sel ? null : transformPlan(p, matrix);
+    const from = plan?.from ?? p;
     ctx.inBackground(label, async () => {
       const answer = await ctx.services.pixelWorker.run('transform', {
-        pixels: p,
-        matrix,
+        pixels: from,
+        matrix: plan?.matrix ?? matrix,
         method,
         ...(sel ? { selection: sel } : {}),
       });
-      const done = pixelsFromAnswer(p, answer, sel);
+      const done = pixelsFromAnswer(from, answer, sel);
       const refused = edit({
         label,
         apply: (doc) =>
           changePixels(doc, layer.id, (q) => {
             if (q !== p) throw new EditError(CHANGED);
-            return done.pixels;
+            return plan ? plan.keep(done.pixels) : done.pixels;
           }),
       });
       if (refused) throw new EditError(refused);
@@ -177,6 +188,12 @@ export function pixelTransformActions(ctx: AnimationContext) {
     },
 
     movePixelLayer,
+
+    /** SG59: whether the current pixel layer keeps its original pixels to make new sizes from. */
+    hasOriginalPixels(): boolean {
+      const layer = target();
+      return typeof layer !== 'string' && originalOf(layer.pixels) !== undefined;
+    },
 
     /** G3: the typed values applied at once (Properties ▸ Pixel layer's Apply). Null, or why not. */
     transformPixelLayer(change: PixelTransformChange): string | null {

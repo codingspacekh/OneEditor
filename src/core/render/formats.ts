@@ -190,8 +190,8 @@ export type PresetId =
 
 export const PRESETS: { id: PresetId; label: string; hint: string }[] = [
   { id: 'youtube', label: 'Internet / YouTube', hint: 'MP4 · plays on the web' },
-  { id: 'mobile-medium', label: 'Mobile phone (medium)', hint: 'MP4 · 960 wide' },
-  { id: 'mobile-small', label: 'Mobile phone (small)', hint: 'MP4 · 640 wide' },
+  { id: 'mobile-medium', label: 'Mobile phone (medium)', hint: 'MP4 · longer side 960' },
+  { id: 'mobile-small', label: 'Mobile phone (small)', hint: 'MP4 · longer side 640' },
   { id: 'dvd-pal', label: 'DVD player (PAL)', hint: '720 × 576 · MPEG-2' },
   { id: 'dvd-ntsc', label: 'DVD player (NTSC)', hint: '720 × 480 · MPEG-2' },
   { id: 'bluray', label: 'Blu-ray / HD television', hint: 'Full HD · best quality' },
@@ -203,21 +203,25 @@ const even = (n: number) => 2 * Math.round(n / 2);
 /** The settings of a preset for this project: the picture keeps the project's shape. */
 export function presetSettings(id: PresetId, s: ProjectSettings): ExportSettings {
   const base = defaultExport(s);
+  const upright = s.height > s.width;
   const wide = (width: number) => ({ width, height: even((width * s.height) / s.width) });
   const tall = (height: number) => ({ width: even((height * s.width) / s.height), height });
+  // A vertical video is held upright: its sides change places, so "HD" is 1080 × 1920, not 608.
+  const longer = upright ? tall : wide;
+  const shorter = upright ? wide : tall;
   switch (id) {
     case 'youtube':
-      return { ...base, ...(s.height > 1080 ? tall(1080) : {}) };
+      return { ...base, ...(Math.min(s.width, s.height) > 1080 ? shorter(1080) : {}) };
     case 'mobile-medium':
-      return { ...base, ...wide(960), quality: 'medium' };
+      return { ...base, ...longer(960), quality: 'medium' };
     case 'mobile-small':
-      return { ...base, ...wide(640), quality: 'low' };
+      return { ...base, ...longer(640), quality: 'low' };
     case 'dvd-pal':
       return { ...base, container: 'mpg', width: 720, height: 576, fps: 25 };
     case 'dvd-ntsc':
       return { ...base, container: 'mpg', width: 720, height: 480, fps: 29.97 };
     case 'bluray':
-      return { ...base, ...tall(1080), quality: 'best' };
+      return { ...base, ...shorter(1080), quality: 'best' };
     case 'custom':
       return base;
   }

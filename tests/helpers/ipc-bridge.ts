@@ -53,6 +53,8 @@ export function inProcessBridge(engine: MediaEngine, overrides: Partial<MainServ
       exportAnimation: async () => null,
       openGraphic: async () => null,
       openSvg: async () => null,
+      openSubtitles: async () => null,
+      saveSubtitles: async () => null,
       saveGraphic: async () => null,
       exportGraphic: async () => null,
     },

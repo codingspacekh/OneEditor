@@ -146,10 +146,13 @@ describe('M21 GB6: Canvas size', () => {
       anchor: 'centre',
       background: '#00ff00',
     });
-    expect(out.stage).toMatchObject({ width: 140, height: 100, background: '#00ff00' });
-    expect(out.layers[0]!.pixels).toMatchObject({ x: 20, y: 10 });
-    expect(out.layers[0]!.pixels!.bitmap).toBe(doc.layers[0]!.pixels!.bitmap);
-    expect(out.layers[1]!.objects[0]).toMatchObject({ x: 30, y: 20 });
+    // SG60: the colour goes only into the new area (a layer of strips at the bottom).
+    expect(out.stage).toMatchObject({ width: 140, height: 100, background: 'none' });
+    expect(out.layers[0]!.name).toBe('New area');
+    expect(out.layers[0]!.objects).toHaveLength(4);
+    expect(out.layers[1]!.pixels).toMatchObject({ x: 20, y: 10 });
+    expect(out.layers[1]!.pixels!.bitmap).toBe(doc.layers[0]!.pixels!.bitmap);
+    expect(out.layers[2]!.objects[0]).toMatchObject({ x: 30, y: 20 });
     expect(out.guides).toEqual({ x: [70], y: [50] });
     // Transparent stays transparent when no colour is given.
     expect(

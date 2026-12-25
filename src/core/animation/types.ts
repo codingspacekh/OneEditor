@@ -58,7 +58,13 @@ export type Paint =
 export type PatternName =
   'weave' | 'checks' | 'stripes' | 'dots' | 'hatching' | 'crosshatch' | 'bricks' | 'picture';
 
-export type Dash = 'solid' | 'dashed' | 'dotted';
+/** SG67: 'rough' is hand-drawn: wobbly lines gone over twice, as a marker pen. */
+export type Dash = 'solid' | 'dashed' | 'dotted' | 'rough';
+
+/** SG55: how an outline's ends are drawn: flat at the end, round, or square past it. */
+export type LineCap = 'butt' | 'round' | 'square';
+/** SG55: how an outline's corners are drawn: sharp (mitred), round or cut off (bevelled). */
+export type LineJoin = 'miter' | 'round' | 'bevel';
 
 /** AN6: the outline. Width 0 draws nothing. */
 export interface Stroke {
@@ -67,6 +73,10 @@ export interface Stroke {
   dash: Dash;
   /** G12 (M19): the outline's own opacity, 0–100 %, under the object's. Absent: 100. */
   opacity?: number;
+  /** SG55: its ends. Absent: round (flat on a dashed outline), as before. */
+  cap?: LineCap;
+  /** SG55: its corners. Absent: round, as before. */
+  join?: LineJoin;
 }
 
 /**
@@ -568,6 +578,24 @@ export interface PixelContent {
    * `scale` image px (a reduced copy, drawn at the layer's own size).
    */
   scale?: number;
+  /**
+   * SG59: the pixels as placed, kept once the layer is scaled, turned or skewed, so each new size
+   * is made from them (a photo made small and then large again stays sharp, and the part that
+   * went off the canvas comes back). Only while the bitmap is still the one made from it.
+   */
+  original?: PixelOriginal;
+}
+
+/** SG59: a pixel layer's original pixels, and how they are placed to make its bitmap. */
+export interface PixelOriginal {
+  bitmap: Bitmap;
+  /** An original pixel's place → its place in the layer's bitmap (as the canvas's setTransform). */
+  matrix: { a: number; b: number; c: number; d: number; e: number; f: number };
+  /**
+   * The fingerprint of the bitmap made from it (pixels/transform.ts): painted on, filtered or
+   * changed any other way, the bitmap no longer matches, and the original is not used.
+   */
+  made: string;
 }
 
 export interface LayerFolder {
@@ -652,6 +680,12 @@ export interface GraphicSettings {
    * to the canvas's pixels at `dpi`.
    */
   size?: PrintedSize;
+  /**
+   * SG54: the bleed, in mm: how much of each edge of the canvas is cut off after printing (a
+   * background run past the cut, so no white edge is left). The PDF gets a trim box that much
+   * inside the canvas; the canvas shows where the cut is. Absent: none.
+   */
+  bleedMm?: number;
 }
 
 /** G6: a width and height in a printed unit, exactly as typed. */

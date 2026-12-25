@@ -73,6 +73,16 @@ describe('ruler', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Skip to start' }));
     expect(t.state().position).toBe(0);
   });
+
+  it('SUGGESTIONS 41: Skip to start scrolls the tracks back too', async () => {
+    await audioMode('/m/music.mp3');
+    const scroller = document.querySelector('.scroller') as HTMLElement;
+    scroller.scrollLeft = 300; // scrolled by hand; the position is 0 already
+    await fireEvent.scroll(scroller);
+    expect(scroller.scrollLeft).toBe(300);
+    await fireEvent.click(screen.getByRole('button', { name: 'Skip to start' }));
+    await vi.waitFor(() => expect(scroller.scrollLeft).toBe(0));
+  });
 });
 
 describe('tracks and side panel', () => {
@@ -178,6 +188,21 @@ describe('menus and dialogs', () => {
     audioUi.dialog = { kind: 'silence' };
     const dialog = await vi.waitFor(() => screen.getByRole('dialog', { name: 'Insert silence' }));
     expect((within(dialog).getByLabelText('Length') as HTMLInputElement).value).toBe('0.75');
+  });
+
+  it('Insert silence says whether it replaces the selection or is put in at the cursor', async () => {
+    const t = await audioMode('/m/music.mp3');
+    t.audio.select({ start: 1, end: 1.75 });
+    audioUi.dialog = { kind: 'silence' };
+    const box = () => screen.getByRole('dialog', { name: 'Insert silence' });
+    await vi.waitFor(box);
+    expect(within(box()).getByText('Replaces 1.00 – 1.75 s')).toBeTruthy();
+    expect(within(box()).getByText(/the sound selected there is taken out/i)).toBeTruthy();
+    t.audio.select({ start: 1, end: 1 });
+    await vi.waitFor(() =>
+      expect(within(box()).getByText('Inserts at the cursor, 1.00 s')).toBeTruthy(),
+    );
+    expect(within(box()).getByText(/nothing is lost/i)).toBeTruthy();
   });
 
   it('a time box explains text that is not a time; shortcuts with Ctrl are left to the menus', async () => {

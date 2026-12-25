@@ -61,6 +61,11 @@ export interface EffectContext {
 /** An effect on the selected sound in Audio mode (Audacity model, ARCHITECTURE §7.5). */
 export interface AudioEffectDef extends Described {
   group: AudioEffectGroup;
+  /**
+   * It sounds on after the sound that made it (Echo, Delay, Reverb), so clips that touch are one
+   * sound to it: the echo of the words is heard in the silence put after them.
+   */
+  rings?: true;
   /** Two steps (as Audacity's Noise Reduction): a noise profile must be taken first. */
   needsNoiseProfile?: boolean;
   /** The new samples of the selection; may be a different length (Change speed). */

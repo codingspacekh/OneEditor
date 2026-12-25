@@ -1,15 +1,17 @@
 // Export video (screen 12, V16, V17, T7): where it will be played, the format and compression,
 // the estimated size and the pros and cons of the format, before exporting.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { setClipMuted } from '../../../src/app/commands.ts';
 import App from '../../../src/ui/App.svelte';
 import ExportDialog from '../../../src/ui/ExportDialog.svelte';
 import { testApp, VIDEO } from '../../helpers/test-app.ts';
 
-async function withClip() {
+async function withClip({ muted = false } = {}) {
   const t = testApp();
   await t.importFiles('/m/clip.mp4');
   t.app.addToTimeline(t.app.store.get().history.present.media[0]!.id); // 10 s, 1080p, with sound
+  if (muted) t.app.edit(setClipMuted(t.app.store.get().history.present.timeline.main[0]!.id, true));
   const onclose = vi.fn();
   render(ExportDialog, { props: { app: t.app, onclose } });
   return { ...t, onclose };
@@ -102,6 +104,17 @@ describe('export dialog', () => {
     expect((screen.getByLabelText('Resolution') as HTMLSelectElement).value).toBe('720x576');
     expect((screen.getByLabelText('Frame rate') as HTMLSelectElement).value).toBe('25');
     expect((screen.getByLabelText('Lossless') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('the codec line names sound only when the video has some', async () => {
+    await withClip();
+    expect(screen.getByText('H.264 video · AAC sound · 6221 + 192 kbit/s')).toBeTruthy();
+    cleanup();
+    await withClip({ muted: true });
+    expect(screen.getByText('H.264 video · 6221 kbit/s')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'AVI' }));
+    await fireEvent.click(screen.getByLabelText('Lossless'));
+    expect(screen.getByText('FFV1 video')).toBeTruthy();
   });
 
   it('Book A 11.15: lossless AVI shows the codec, an "up to" size and that the file is very large', async () => {

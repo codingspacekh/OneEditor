@@ -319,6 +319,43 @@ describe('keyboard and clipboard', () => {
     expect(s.objects()).toHaveLength(2);
   });
 
+  it('SUGGESTIONS 43: shortcuts work after a click on a button; Group after a value typed too', async () => {
+    const s = await mode();
+    s.anim.addShape('rect', { x: 0, y: 0, width: 10, height: 10 });
+    s.anim.addShape('rect', { x: 40, y: 0, width: 10, height: 10 });
+    s.anim.selectAll();
+    await tick();
+    const press = (el: Element, k: string, more = {}) =>
+      fireEvent.keyDown(el, { key: k, ctrlKey: true, bubbles: true, ...more });
+    const button = screen.getByRole('button', { name: 'Group' });
+    await press(button, 'g');
+    expect(s.objects().map((o) => o.kind)).toEqual(['group']);
+    await press(button, 'd');
+    expect(s.objects()).toHaveLength(2);
+    s.anim.undo();
+    s.anim.selectAll();
+    await tick();
+    await press(screen.getByRole('button', { name: 'Ungroup' }), 'G', { shiftKey: true });
+    expect(s.objects().map((o) => o.kind)).toEqual(['rect', 'rect']);
+    // In a number box: the value typed goes in first, then they are grouped.
+    const box = screen.getByLabelText('Opacity') as HTMLInputElement;
+    box.focus();
+    await press(box, 'g');
+    expect(document.activeElement).not.toBe(box);
+    expect(s.objects().map((o) => o.kind)).toEqual(['group']);
+    // The box keeps its own shortcuts; a text's words keep all of theirs.
+    const again = screen.getByLabelText('Opacity');
+    await press(again, 'v', { shiftKey: true });
+    await press(again, 'd');
+    await press(again, '=');
+    expect(s.objects()).toHaveLength(1);
+    expect(s.state().zoom).toBe('fit');
+    const words = document.body.appendChild(document.createElement('textarea'));
+    await press(words, 'd');
+    words.remove();
+    expect(s.objects()).toHaveLength(1);
+  });
+
   it('the Edit menu’s cut, copy and paste work on the selection, not in a text box', async () => {
     const s = await mode();
     s.anim.addShape('rect', { x: 0, y: 0, width: 10, height: 10 });

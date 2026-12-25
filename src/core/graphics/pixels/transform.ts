@@ -12,7 +12,7 @@
 // Pure functions of their inputs, a strip of 256 output rows at a time, so they can run in the
 // pixel worker (jobs.ts) later — as whole rasters, not patches: a transform changes every tile.
 import type { Point } from '../../animation/geometry.ts';
-import type { PixelContent } from '../../animation/types.ts';
+import type { PixelContent, PixelOriginal } from '../../animation/types.ts';
 import { EditError } from '../../model/errors.ts';
 import { ANCHORS, type Anchor } from '../image-size.ts';
 import { compositeOnto } from './composite.ts';
@@ -673,5 +673,80 @@ export function transformSelected(
   return {
     pixels,
     selection: placeMask(moved.raster, moved.x, moved.y, selection.width, selection.height),
+  };
+}
+
+// ---- SG59: a placed photo keeps its original ----
+
+const prints = new WeakMap<Raster, string>();
+
+/**
+ * SG59: a fingerprint of a bitmap's pixels (its size and a 32-bit FNV-1a of every byte), to tell
+ * whether a layer's bitmap is still the one made from its original. Rasters never change once
+ * made, so each is worked out once.
+ */
+export function fingerprint(r: Raster): string {
+  const known = prints.get(r);
+  if (known) return known;
+  let h = 0x811c9dc5;
+  for (const tile of r.tiles) {
+    // A tile of nothing is the same however it is kept (null, or bytes of 0, as read from a file).
+    let t = 0x811c9dc5;
+    let any = 0;
+    if (tile) {
+      const words =
+        tile.byteOffset % 4 === 0 && tile.byteLength % 4 === 0
+          ? new Uint32Array(tile.buffer, tile.byteOffset, tile.byteLength / 4)
+          : tile;
+      for (let i = 0; i < words.length; i++) {
+        any |= words[i]!;
+        t = Math.imul(t ^ words[i]!, 0x01000193);
+      }
+    }
+    h = Math.imul(h ^ (any ? t : 0x5a), 0x01000193);
+  }
+  const print = `${r.width}x${r.height}:${(h >>> 0).toString(16)}`;
+  prints.set(r, print);
+  return print;
+}
+
+/** SG59: the layer's original, when its bitmap is still the one made from it (else none). */
+export const originalOf = (p: PixelContent): PixelOriginal | undefined =>
+  p.original && !p.mask && p.scale === undefined && p.original.made === fingerprint(p.bitmap)
+    ? p.original
+    : undefined;
+
+/**
+ * SG59: how a layer's pixels are transformed by `m` (image px): the pixels to transform (its
+ * original, at (0, 0), when it has one still fitting, and the move, scale or turn is not a
+ * whole-pixel move), the matrix for them, and what to make of the result (the original kept with
+ * it). A layer with a layer mask is transformed as it is.
+ */
+export function transformPlan(
+  p: PixelContent,
+  m: Matrix,
+): { from: PixelContent; matrix: Matrix; keep: (done: PixelContent) => PixelContent } {
+  const t = snapped(m);
+  const fresh = originalOf(p);
+  const plain = { from: p, matrix: m, keep: (done: PixelContent) => done };
+  if (isWholeMove(t))
+    return fresh
+      ? { ...plain, keep: (done) => (done === p ? p : { ...done, original: fresh }) }
+      : plain;
+  if (p.mask || p.scale !== undefined || (!fresh && isExact(t))) return plain;
+  const source = fresh ?? { bitmap: p.bitmap, matrix: IDENTITY };
+  const matrix = chain(source.matrix, translation(p.x, p.y), t);
+  return {
+    from: { bitmap: source.bitmap, x: 0, y: 0 },
+    matrix,
+    keep: (done) => {
+      const local = snapped(chain(matrix, translation(-done.x, -done.y)));
+      // Back to the original exactly (made small and then its own size again): just it.
+      if (isIdentity(local)) return done;
+      return {
+        ...done,
+        original: { bitmap: source.bitmap, matrix: local, made: fingerprint(done.bitmap) },
+      };
+    },
   };
 }

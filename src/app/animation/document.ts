@@ -11,7 +11,7 @@ import type { Id, Stage, ViewSettings } from '../../core/animation/types.ts';
 import type { AnimationContext } from './context.ts';
 
 export function documentActions(ctx: AnimationContext) {
-  const { store, patch, present, run, edit, liveSelection, selectionMove } = ctx;
+  const { store, patch, present, run, edit, liveSelection, selectionMove, leaveLostMask } = ctx;
   return {
     undo(): void {
       const before = store.get().history;
@@ -19,12 +19,14 @@ export function documentActions(ctx: AnimationContext) {
       // M23 (GB2): an edit that moved the pixel selection has it back as it was.
       const move = store.get().history !== before ? selectionMove(present()) : undefined;
       patch({ selection: liveSelection(), ...(move ? { pixelSelection: move.before } : {}) });
+      leaveLostMask();
     },
     redo(): void {
       const before = store.get().history;
       patch({ history: redo(before) });
       const move = store.get().history !== before ? selectionMove(before.present) : undefined;
       patch({ selection: liveSelection(), ...(move ? { pixelSelection: move.after } : {}) });
+      leaveLostMask();
     },
 
     // ---- stage, guides, view ----

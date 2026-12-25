@@ -93,7 +93,9 @@ function isMainItem(m: Obj): boolean {
         isString(m.assetId) &&
         hasValidTurn(m) &&
         has(m, ['in', 'out', 'speed', 'volume'], isNumber) &&
-        typeof m.muted === 'boolean'
+        typeof m.muted === 'boolean' &&
+        // SG51: a speed ramp (absent in older files).
+        (m.ramp === undefined || (isObject(m.ramp) && has(m.ramp, ['from', 'to'], isNumber)))
       );
     case 'image':
       return isString(m.assetId) && isNumber(m.duration) && hasValidTurn(m);
@@ -151,7 +153,9 @@ function isTextItem(t: Obj): boolean {
     ['caption', 'subtitle', 'credits'].includes(t.kind as string) &&
     has(t, ['id', 'text'], isString) &&
     has(t, ['start', 'duration'], isNumber) &&
-    isObject(t.style)
+    isObject(t.style) &&
+    // SG87: a group (absent in older files).
+    (t.group === undefined || isString(t.group))
   );
 }
 
@@ -159,15 +163,26 @@ function isTextItem(t: Obj): boolean {
 function isOverlayItem(o: Obj): boolean {
   const kind =
     o.type === 'image'
-      ? isNumber(o.duration)
-      : o.type === 'video' &&
-        has(o, ['in', 'out', 'volume'], isNumber) &&
-        typeof o.muted === 'boolean';
+      ? isNumber(o.duration) && isString(o.assetId)
+      : o.type === 'video'
+        ? has(o, ['in', 'out', 'volume'], isNumber) &&
+          typeof o.muted === 'boolean' &&
+          isString(o.assetId)
+        : // SG86: a sound wave of an audio track.
+          o.type === 'wave' &&
+          isNumber(o.duration) &&
+          [0, 1, 2, 3].includes(o.track as number) &&
+          isString(o.colour);
+  const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
   return (
     kind &&
-    has(o, ['id', 'assetId', 'position'], isString) &&
+    has(o, ['id', 'position'], isString) &&
     has(o, ['start', 'widthPercent', 'margin', 'opacity'], isNumber) &&
-    [o.fadeIn, o.fadeOut].every((n) => n === undefined || isNumber(n))
+    [o.fadeIn, o.fadeOut].every((n) => n === undefined || isNumber(n)) &&
+    (o.above === undefined || typeof o.above === 'boolean') &&
+    // SG83, SG49, SG87 (absent in older files).
+    [o.right, o.down, o.moveSeconds].every((n) => optional(n, isNumber)) &&
+    [o.entrance, o.exit, o.group].every((n) => optional(n, isString))
   );
 }
 
@@ -176,6 +191,8 @@ function isAudioItem(a: Obj): boolean {
     has(a, ['id', 'assetId'], isString) &&
     has(a, ['start', 'in', 'out', 'volume', 'fadeIn', 'fadeOut'], isNumber) &&
     (a.duck === undefined || typeof a.duck === 'boolean') &&
+    // SG46: what the music is lowered under (absent in older files).
+    (a.duckUnder === undefined || ['clips', 'both'].includes(a.duckUnder as string)) &&
     (a.speed === undefined || isNumber(a.speed)) &&
     (a.volumeChanges === undefined || listOf(a.volumeChanges, isVolumeChange))
   );

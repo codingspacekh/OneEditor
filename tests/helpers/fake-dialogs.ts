@@ -25,6 +25,8 @@ export function fakeDialogs() {
     exportAnimation: vi.fn<Dialogs['exportAnimation']>(async () => null),
     openGraphic: vi.fn<Dialogs['openGraphic']>(async () => null),
     openSvg: vi.fn<Dialogs['openSvg']>(async () => null),
+    openSubtitles: vi.fn<Dialogs['openSubtitles']>(async () => null),
+    saveSubtitles: vi.fn<Dialogs['saveSubtitles']>(async () => null),
     saveGraphic: vi.fn<Dialogs['saveGraphic']>(async () => null),
     exportGraphic: vi.fn<Dialogs['exportGraphic']>(async () => null),
   } satisfies Dialogs;

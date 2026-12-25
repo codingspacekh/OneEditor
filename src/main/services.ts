@@ -245,6 +245,25 @@ export function electronDialogs(window: () => BrowserWindow | undefined): Dialog
       });
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
+    async openSubtitles() {
+      const r = await dialog.showOpenDialog(win(), {
+        title: 'Import subtitles',
+        properties: ['openFile'],
+        filters: [{ name: 'Subtitles (SRT or WebVTT)', extensions: ['srt', 'vtt'] }],
+      });
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    async saveSubtitles(name) {
+      const r = await dialog.showSaveDialog(win(), {
+        title: 'Export subtitles',
+        defaultPath: `${name}.srt`,
+        filters: [
+          { name: 'SubRip subtitles', extensions: ['srt'] },
+          { name: 'WebVTT subtitles', extensions: ['vtt'] },
+        ],
+      });
+      return r.canceled ? null : (r.filePath ?? null);
+    },
     async saveGraphic(name) {
       const r = await dialog.showSaveDialog(win(), {
         title: 'Save image',

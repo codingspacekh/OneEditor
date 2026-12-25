@@ -11,6 +11,7 @@ import {
   setOverlayPlacement,
   setOverlaySound,
   showOverlayForWholeVideo,
+  swapOverlay,
   trimOverlay,
 } from '../../../src/app/overlay-commands.ts';
 import { EditError } from '../../../src/core/model/errors.ts';
@@ -57,12 +58,28 @@ describe('V20 editing pictures and videos over the video', () => {
     expect(undo(h).present.timeline).not.toHaveProperty('overlay');
   });
 
-  it('V20: refuses one that overlaps another on the overlay track, with a clear message', () => {
+  it('V20: a second at the same time goes in front; a third is refused', () => {
     const h = run(addOverlayItem(picture));
     const late = createOverlayItem(clip2, 6, { id: 'late' });
-    expect(() => execute(h, addOverlayItem(late))).toThrow(/overlaps another picture or video/i);
-    // Several may follow one another.
-    expect(overlay(execute(h, addOverlayItem({ ...late, start: 7 })).present)).toHaveLength(2);
+    const two = execute(h, addOverlayItem(late));
+    expect(item(two.present, 'late').above).toBe(true);
+    const third = createOverlayItem(logo, 6, { id: 'third', duration: 1 });
+    expect(() => execute(two, addOverlayItem(third))).toThrow(/two pictures or videos/i);
+    // Several may follow one another on one track.
+    const after = execute(h, addOverlayItem({ ...late, start: 7 }));
+    expect(item(after.present, 'late')).not.toHaveProperty('above');
+  });
+
+  it('V20: put behind / bring in front is one undo step', () => {
+    const h = run(addOverlayItem(picture), addOverlayItem({ ...video, start: 4 }));
+    const next = execute(h, swapOverlay('p'));
+    expect(next.past.at(-1)!.label).toBe('Put behind');
+    expect([item(next.present, 'o').above, item(next.present, 'p').above]).toEqual([
+      true,
+      undefined,
+    ]);
+    expect(execute(next, swapOverlay('p', true)).past.at(-1)!.label).toBe('Bring in front');
+    expect(() => execute(h, swapOverlay('gone'))).toThrow(EditError);
   });
 
   it('V20: refuses a file that is not in the media bin, or a sound', () => {
@@ -71,10 +88,13 @@ describe('V20 editing pictures and videos over the video', () => {
     expect(() => run(addOverlayItem({ ...picture, assetId: music.id }))).toThrow(EditError);
   });
 
-  it('V20: moves it to a start typed to 0.01 s (N8), still not overlapping', () => {
+  it('V20: moves it to a start typed to 0.01 s (N8); over another it goes in front', () => {
     const h = run(addOverlayItem(picture), addOverlayItem(video));
     expect(item(execute(h, moveOverlayItem('o', 1.23)).present).start).toBe(1.23);
-    expect(() => execute(h, moveOverlayItem('o', 6))).toThrow(/overlaps/);
+    expect(item(execute(h, moveOverlayItem('o', 6)).present)).toMatchObject({
+      start: 6,
+      above: true,
+    });
     expect(() => execute(h, moveOverlayItem('o', -1))).toThrow(/before 0\.00 s/);
   });
 

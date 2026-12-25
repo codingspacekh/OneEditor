@@ -6,6 +6,7 @@
 // shown; "trim plain edges" also counts a border of one colour as empty: O/N/19 Pearl, "exclude
 // as much white space as possible"). Pixels left off the canvas are dropped, so a big photo
 // cropped small does not keep its whole bitmap. Every function returns a new document.
+import { createLayer, createRect } from '../animation/factory.ts';
 import type { Bounds } from '../animation/geometry.ts';
 import { keepOutlines, setSize } from '../animation/geometry.ts';
 import { MIN_STAGE, TRANSPARENT } from '../animation/rules.ts';
@@ -237,10 +238,61 @@ export const canvasOffset = (
 export function resizeCanvas(doc: AnimationDoc, change: CanvasChange): AnimationDoc {
   const { width, height, background } = change;
   const { dx, dy } = canvasOffset(change, doc.stage);
-  const stage = { ...doc.stage, width, height, ...(background ? { background } : {}) };
+  const was = doc.stage.background;
+  // SG60: a new area of another colour goes only into the added strips (rectangles on a "New
+  // area" layer at the bottom): the picture keeps its background. Made transparent round a
+  // coloured picture, the picture's own area keeps its colour (a "Background" rectangle).
+  const recolour = background !== undefined && background !== was;
+  const stage = {
+    ...doc.stage,
+    width,
+    height,
+    ...(recolour && background === TRANSPARENT ? { background } : {}),
+  };
   validateGraphicStage(stage);
-  const moved = canvasAround(doc, { x: -dx, y: -dy, width, height });
-  return pixelsOnCanvas({ ...moved, stage });
+  const moved = pixelsOnCanvas({ ...canvasAround(doc, { x: -dx, y: -dy, width, height }), stage });
+  if (!recolour) return moved;
+  const old = { x: dx, y: dy, width: doc.stage.width, height: doc.stage.height };
+  const fills =
+    background === TRANSPARENT
+      ? [
+          {
+            name: 'Background',
+            colour: was,
+            boxes: [intersect(old, { x: 0, y: 0, width, height })],
+          },
+        ]
+      : [{ name: 'New area', colour: background, boxes: stripsAround(old, { width, height }) }];
+  const objects = fills.flatMap(({ name, colour, boxes }) =>
+    boxes.flatMap((box, i): AnimObject[] => {
+      if (!box) return [];
+      const plain: AnimObject = createRect(box);
+      delete plain.stroke;
+      return [
+        { ...plain, name: i === 0 ? name : `${name} ${i + 1}`, fill: { kind: 'solid', colour } },
+      ];
+    }),
+  );
+  if (objects.length === 0) return moved;
+  return { ...moved, layers: [createLayer('New area', { objects }), ...moved.layers] };
+}
+
+/**
+ * SG60: the parts of a `canvas` not covered by the picture's `old` box (where it is on it): the
+ * strips above and below it (the canvas's width) and either side of it (between them).
+ */
+function stripsAround(old: Bounds, canvas: { width: number; height: number }): Bounds[] {
+  const x0 = Math.max(0, Math.min(canvas.width, old.x));
+  const x1 = Math.max(x0, Math.min(canvas.width, old.x + old.width));
+  const y0 = Math.max(0, Math.min(canvas.height, old.y));
+  const y1 = Math.max(y0, Math.min(canvas.height, old.y + old.height));
+  const boxes: Bounds[] = [
+    { x: 0, y: 0, width: canvas.width, height: y0 },
+    { x: 0, y: y1, width: canvas.width, height: canvas.height - y1 },
+    { x: 0, y: y0, width: x0, height: y1 - y0 },
+    { x: x1, y: y0, width: canvas.width - x1, height: y1 - y0 },
+  ];
+  return boxes.filter((b) => b.width > 0 && b.height > 0);
 }
 
 /** GB6: the size units: the graphics units and a percentage of the image as it is. */

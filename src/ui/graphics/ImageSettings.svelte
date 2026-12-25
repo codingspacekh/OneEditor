@@ -11,6 +11,7 @@
     canvasPixels,
     graphicOf,
     IMAGE_PRESETS,
+    printedSize,
     type ImagePreset,
   } from '../../core/graphics/document.ts';
   import {
@@ -35,11 +36,19 @@
   const startUnits: Unit = isNew ? 'px' : settings.units;
   let units: Unit = $state(startUnits);
   let dpi = $state(isNew ? SCREEN_DPI : settings.dpi);
+  // SG54: the size as typed (216 mm), not as its whole pixels come back (215.9 mm at 100 dpi),
+  // so applying the settings (a bleed added) keeps the page the size it was made.
+  const typed =
+    !isNew && settings.size?.units === startUnits && printedSize(doc) ? settings.size : null;
   let width = $state(
-    isNew ? 1280 : roundIn(fromPx(doc.stage.width, startUnits, settings.dpi), startUnits),
+    isNew
+      ? 1280
+      : (typed?.width ?? roundIn(fromPx(doc.stage.width, startUnits, settings.dpi), startUnits)),
   );
   let height = $state(
-    isNew ? 720 : roundIn(fromPx(doc.stage.height, startUnits, settings.dpi), startUnits),
+    isNew
+      ? 720
+      : (typed?.height ?? roundIn(fromPx(doc.stage.height, startUnits, settings.dpi), startUnits)),
   );
   let name = $state(isNew ? 'Untitled' : doc.name);
   let transparent = $state(!isNew && doc.stage.background === TRANSPARENT);
@@ -47,6 +56,8 @@
     isNew || doc.stage.background === TRANSPARENT ? '#ffffff' : doc.stage.background,
   );
   let error: string | null = $state(null);
+  /** SG54: the bleed, typed in mm (print shops give it in mm: 3 mm is usual). */
+  let bleed = $state(settings.bleedMm ?? 0);
 
   /** The canvas this makes, in pixels, or why it cannot be made. */
   const pixels = $derived.by(() => {
@@ -94,6 +105,7 @@
         dpi,
         units,
         background,
+        bleedMm: bleed,
         // G6 (benchmark): a size typed in cm, mm, in or pt is kept exactly as typed.
         ...(units !== 'px' ? { size: { width, height, units } } : {}),
       });
@@ -186,7 +198,27 @@
       <input type="checkbox" bind:checked={transparent} />
       Transparent (no background)
     </label>
+    {#if mode === 'edit'}
+      <!-- SG54: the part of each edge cut off after printing (a trim box in the PDF). -->
+      <NumField
+        label="Bleed"
+        value={bleed}
+        unit="mm"
+        decimals={1}
+        commit={(v) => {
+          bleed = v;
+          return null;
+        }}
+      />
+    {/if}
   </div>
+  {#if mode === 'edit' && bleed > 0}
+    <p class="hint">
+      Bleed: {bleed} mm of each edge is cut off after printing. Run backgrounds to the canvas's edge and
+      keep words inside the dashed trim line. The PDF gets a trim box (and crop marks if you ask for them
+      when you export).
+    </p>
+  {/if}
   <p class="made" aria-live="polite">
     {#if pixels.error}
       <span class="error">{pixels.error}</span>

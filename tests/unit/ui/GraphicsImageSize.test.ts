@@ -155,7 +155,9 @@ describe('M21 GB6: Canvas size…', () => {
     expect(d.getByText(/The canvas:/).textContent).toMatch(/300 × 100 px/);
     await fireEvent.click(d.getByRole('button', { name: 'Apply' }));
     expect(s.doc().stage).toMatchObject({ width: 300, height: 100, background: 'none' });
-    expect(s.doc().layers[0]!.pixels).toMatchObject({ x: 0, y: 0 });
+    // SG60: the picture's own area keeps its background colour (a rectangle at the bottom).
+    expect(s.doc().layers[0]!.objects[0]).toMatchObject({ name: 'Background', width: 200 });
+    expect(s.doc().layers[1]!.pixels).toMatchObject({ x: 0, y: 0 });
   });
 
   it('M21 G8: a typed place crops a box; a smaller canvas says it crops', async () => {

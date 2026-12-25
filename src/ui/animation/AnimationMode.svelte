@@ -9,7 +9,7 @@
   import type { App } from '../../app/app.ts';
   import { editorOf } from './editor.ts';
   import type { Tool } from '../../app/animation.ts';
-  import { shortcutAllowed } from '../keys.ts';
+  import { drawingShortcutAllowed, shortcutAllowed } from '../keys.ts';
   import { animUi, ZOOM_STEPS } from './animation-ui.svelte.ts';
   import LayersPanel from './LayersPanel.svelte';
   import PanelSlot from '../PanelSlot.svelte';
@@ -59,7 +59,7 @@
 
   function onkeydown(e: KeyboardEvent): void {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.altKey && !busy(e.target)) {
+    if (mod && animUi.dialog === null && drawingShortcutAllowed(e)) {
       const key = e.key.toLowerCase();
       if (key === 'd') {
         e.preventDefault();

@@ -107,9 +107,20 @@ describe('G11 page:pdf (IPC)', () => {
     const bytes = await s.assets.svgToPdf('<svg></svg>', { width: 4, height: 2 });
     expect([...bytes]).toEqual([1, 2, 3]);
     const [html, page] = s.pdf.mock.calls[0]! as unknown as [string, unknown];
-    expect(html).toContain('@page { size: 4in 2in; margin: 0; }');
+    // SG54: on paper 4 points bigger (Chromium rounds a page), the picture exactly 4 × 2 in.
+    expect(html).toContain('@page { size: 4.0556in 2.0556in; margin: 0; }');
+    expect(html).toContain('width: 4in; height: 2in;');
     expect(html).toContain('<svg></svg>');
-    expect(page).toEqual({ width: 4, height: 2 });
+    expect(page).toEqual({ width: 4 + 4 / 72, height: 2 + 4 / 72 });
+  });
+
+  it('SG54: a bleed and crop marks go to the page (a margin for the marks)', async () => {
+    const s = bridge();
+    await s.assets.svgToPdf('<svg></svg>', { width: 4, height: 2 }, { bleed: 0.125, marks: true });
+    const [html, page] = s.pdf.mock.calls[0]! as unknown as [string, { width: number }];
+    expect(html.match(/<line /g)).toHaveLength(8);
+    expect(page.width).toBeCloseTo(4 + 20 / 25.4 + 4 / 72, 6);
+    expect(await s.api.invoke('page:pdf', '<svg/>', 1, 1, -1, false)).toMatchObject({ ok: false });
   });
 
   it('refuses anything but an SVG on a real page size', async () => {

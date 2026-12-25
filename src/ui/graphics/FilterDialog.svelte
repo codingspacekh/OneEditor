@@ -35,6 +35,7 @@
   const start = untrack(() => $state.snapshot(filterUi.spec));
   const spec = $derived(filterUi.spec);
   const fields = FILTER_FIELDS[kind];
+  const onMask = untrack(() => g.store.get().editingMask === true);
   const problem = $derived(spec ? filterProblem(spec) : null);
   const why: ToolId =
     kind === 'gaussian' || kind === 'motion' || kind === 'zoom' || kind === 'sharpen'
@@ -208,6 +209,7 @@
     </p>
   {:else}
     <p class="hint">{HINTS[kind]}</p>
+    {#if onMask}<p class="hint">On the layer mask, not the picture.</p>{/if}
     <Why tool={why} />
     {#each fields as field (field.key)}
       <div class="slider">

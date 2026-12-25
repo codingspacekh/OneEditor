@@ -269,7 +269,7 @@ describe('audio effects in the registry (P6, P7, T5)', () => {
     const echo = fx('audio.echo');
 
     it('has a delay time and a decay factor (Audacity: 1 s and 0.5)', () => {
-      expect(defaultParams(echo)).toEqual({ delay: 1, decay: 0.5 });
+      expect(defaultParams(echo)).toEqual({ delay: 1, decay: 0.5, longer: 0 });
       expect([echo.params.decay!.min, echo.params.decay!.max]).toEqual([0, 1]);
       expect(echo.group).toBe('Space');
     });
@@ -282,6 +282,28 @@ describe('audio effects in the registry (P6, P7, T5)', () => {
     it('warns when the echoes add up to more than full level (clipping)', () => {
       expect(echo.note!([sine(0.9, 2)], RATE, { delay: 0.01, decay: 0.8 })).toMatch(/clipped/);
       expect(echo.note!([sine(0.1, 2)], RATE, { delay: 0.5, decay: 0.5 })).not.toMatch(/clipped/);
+    });
+
+    it('can make the sound longer until the echoes have died away, and says when they are cut', () => {
+      const params = { delay: 0.5, decay: 0.5, longer: 1 };
+      const [out] = echo.process([sine(0.5, 1)], RATE, params);
+      // Half as loud each time: 10 echoes to fall 60 dB, 0.5 s apart.
+      expect(out!.length).toBe(RATE + 5 * RATE);
+      expect(echo.note!([sine(0.1, 1)], RATE, params)).toMatch(/1\.00 s → 6\.00 s/);
+      expect(echo.note!([sine(0.1, 1)], RATE, { ...params, longer: 0 })).toMatch(
+        /cut off at the end of the selection/i,
+      );
+      // An echo that never gets quieter does not go on for ever.
+      const endless = echo.process([sine(0.1, 1)], RATE, { ...params, decay: 1 });
+      expect(endless[0]!.length).toBeLessThanOrEqual(31 * RATE);
+      const none = echo.process([sine(0.1, 1)], RATE, { ...params, decay: 0 });
+      expect(none[0]!.length).toBe(RATE);
+    });
+
+    it('Echo, Delay and Reverb ring on, so touching clips are one sound to them', () => {
+      for (const id of ['audio.echo', 'audio.delay', 'audio.reverb'])
+        expect(fx(id).rings).toBe(true);
+      expect(fx('audio.amplify').rings).toBeUndefined();
     });
 
     it('keeps the length of the selection', () => {
@@ -360,6 +382,8 @@ describe('audio effects in the registry (P6, P7, T5)', () => {
     it('says how long it rings on, and the new length when the tail is added', () => {
       const one = [sine(0.1, 1)];
       expect(reverb.note!(one, RATE, start)).toMatch(/rings on for about \d\.\d s/i);
+      expect(reverb.note!(one, RATE, start)).toMatch(/cut off at the end of the selection/i);
+      expect(reverb.note!(one, RATE, { ...start, tail: 1 })).not.toMatch(/cut off/i);
       expect(reverb.note!(one, RATE, { ...start, tail: 1 })).toMatch(/1\.00 s → \d\.\d\d s/);
     });
 

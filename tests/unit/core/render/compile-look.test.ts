@@ -145,7 +145,15 @@ describe('V10 one frame for a snapshot', () => {
   it('renders the frame at the time asked, with no sound and no video encoder', () => {
     const plan = compileProject(p(), { ...options, frameAt: 12.5 });
     // A short stretch of the video up to the time is kept and its last frame written.
-    expect(plan.args.slice(-5)).toEqual(['-map', '[snap]', '-update', '1', '-an']);
+    expect(plan.args.slice(-7)).toEqual([
+      '-map',
+      '[snap]',
+      '-fps_mode',
+      'passthrough',
+      '-update',
+      '1',
+      '-an',
+    ]);
     expect(plan.args).not.toContain('-frames:v');
     expect(plan.args).not.toContain('-c:v');
     expect(plan.hasAudio).toBe(false);

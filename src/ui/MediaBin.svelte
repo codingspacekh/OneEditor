@@ -37,7 +37,7 @@
             : [m.background.assetId]
           : [m.assetId],
       ),
-      ...(project.timeline.overlay ?? []).map((o) => o.assetId),
+      ...(project.timeline.overlay ?? []).flatMap((o) => (o.type === 'wave' ? [] : [o.assetId])),
     ]),
   );
 

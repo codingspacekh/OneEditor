@@ -89,6 +89,8 @@ describe('P2 main-process IPC handlers', () => {
         exportAnimation: async () => null,
         openGraphic: async () => '/g/Logo.mveg',
         openSvg: async () => '/g/ChipLeg.svg',
+        openSubtitles: async () => '/f/Kenya.srt',
+        saveSubtitles: async (name) => `/f/${name}.vtt`,
         saveGraphic: async (name) => `/g/${name}.mveg`,
         exportGraphic: async (name, format) => `/g/${name}.${format}`,
       },
@@ -100,6 +102,12 @@ describe('P2 main-process IPC handlers', () => {
     expect(await api.invoke('dialog:openGraphic')).toEqual({ ok: true, value: '/g/Logo.mveg' });
     // GV6 (M19): an SVG to import.
     expect(await api.invoke('dialog:openSvg')).toEqual({ ok: true, value: '/g/ChipLeg.svg' });
+    // SG45: subtitle files.
+    expect(await api.invoke('dialog:openSubtitles')).toEqual({ ok: true, value: '/f/Kenya.srt' });
+    expect(await api.invoke('dialog:saveSubtitles', 'Kenya')).toEqual({
+      ok: true,
+      value: '/f/Kenya.vtt',
+    });
     expect(await api.invoke('dialog:saveGraphic', 'Logo')).toEqual({
       ok: true,
       value: '/g/Logo.mveg',

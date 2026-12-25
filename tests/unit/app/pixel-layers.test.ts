@@ -153,6 +153,50 @@ describe('M21 G2: opacity, blend, clipping, masks, duplicate', () => {
     expect(s.doc().layers[0]).not.toHaveProperty('blend');
   });
 
+  it('SUGGESTIONS 39: painting goes on the mask just added, until another layer or the mask goes', async () => {
+    const s = await withPhoto();
+    const id = s.current().id;
+    const onMask = () => s.g.store.get().editingMask === true;
+    s.g.editLayerMask(true); // no mask yet: nothing to paint on
+    expect(onMask()).toBe(false);
+    // An empty mask is there to be painted on.
+    s.g.addLayerMask(id);
+    expect(onMask()).toBe(true);
+    s.g.editLayerMask(false);
+    expect(onMask()).toBe(false);
+    s.g.editLayerMask(true);
+    s.g.selectLayer(id);
+    expect(onMask()).toBe(true);
+    // Another layer: its picture is painted, not a new mask.
+    s.g.addPixelLayer();
+    expect(onMask()).toBe(false);
+    s.g.selectLayer(id);
+    expect(onMask()).toBe(false);
+    s.g.editLayerMask(true);
+    s.g.removeLayerMask(id, false);
+    expect(onMask()).toBe(false);
+    // Undo and redo of adding it, too.
+    s.g.addLayerMask(id);
+    s.g.undo();
+    expect(s.current().pixels).not.toHaveProperty('mask');
+    expect(onMask()).toBe(false);
+    s.g.redo();
+    s.g.editLayerMask(true);
+    s.g.removeLayerMask(id, true);
+    expect(onMask()).toBe(false);
+  });
+
+  it('SUGGESTIONS 39: a mask made from the selection is finished: painting stays on the picture', async () => {
+    const s = await withPhoto();
+    s.g.store.update((st) => ({
+      ...st,
+      pixelSelection: fillRect(createMask(100, 80), { x: 0, y: 0, width: 50, height: 80 }, 255),
+    }));
+    s.g.addLayerMask(s.current().id);
+    expect(s.current().pixels!.mask).toBeDefined();
+    expect(s.g.store.get().editingMask).not.toBe(true);
+  });
+
   it('adds a layer mask (from the selection when there is one), applies or deletes it', async () => {
     const s = await withPhoto();
     const id = s.current().id;

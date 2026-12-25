@@ -5,6 +5,7 @@ import type { Seconds } from '../model/time.ts';
 import {
   audioDuration,
   itemDuration,
+  layoutMain,
   mainTrackDuration,
   transitionOverlap,
 } from '../model/timeline.ts';
@@ -18,15 +19,18 @@ import type {
   MainItem,
   MediaAsset,
   OverlayItem,
+  OverlayWave,
+  PanZoom,
   Project,
   ProjectSettings,
   TextEffects,
+  VideoClip,
 } from '../model/types.ts';
 import { motionExpressions } from '../text/motion.ts';
 import { volumeExpression } from '../model/volume-changes.ts';
 import { atempoChain, fitFilter, num } from './filters.ts';
-import { overlayDuration } from '../model/overlay.ts';
-import { overlayPicture, overlayPosition, overlaySound } from './overlay.ts';
+import { backToFront, overlayDuration } from '../model/overlay.ts';
+import { overlayGrow, overlayPicture, overlayPosition, overlaySound, waveSize } from './overlay.ts';
 import {
   codecArgs,
   defaultExport,
@@ -50,6 +54,11 @@ export interface RenderOptions {
   textImages?: Record<string, TextImage>;
   /** V10: render only the frame at this time (a snapshot) instead of the whole video. */
   frameAt?: Seconds;
+  /**
+   * SG80: a picture's or video's size in pixels, when known (from the probe). With it, Crop to
+   * fill pans and zooms over the whole picture, not only its middle.
+   */
+  mediaSize?(asset: MediaAsset): { width: number; height: number } | undefined;
 }
 
 export interface TextImage {
@@ -100,8 +109,7 @@ export function compileProject(project: Project, options: RenderOptions): Render
       );
     return asset;
   };
-  const soundOf = (item: MainItem) =>
-    item.type === 'video' && !item.muted && assetOf(item.assetId).hasAudio === true;
+  const soundOf = (item: MainItem) => clipHasSound(project, item);
   const frameAt = options.frameAt;
   const total = mainTrackDuration(project.timeline.main);
   if (frameAt !== undefined && !(frameAt >= 0 && frameAt < total)) {
@@ -111,8 +119,14 @@ export function compileProject(project: Project, options: RenderOptions): Render
   const tracks = frameAt === undefined ? heardAudio(project.timeline.audio, total) : [];
   const hasAudio = frameAt === undefined && projectHasSound(project);
   // V20: pictures and videos over the video, and the sound of those that have it on.
-  const overlays = shownOverlays(project, total);
+  // SG86: a sound wave is drawn from its track's sound; without that sound it is left out.
+  const overlays = shownOverlays(project, total).filter(
+    (o) => o.item.type !== 'wave' || tracks.some((t) => t.track === (o.item as OverlayWave).track),
+  );
   const overlaySounds = hasAudio ? overlays.filter((o) => overlayHasSound(project, o.item)) : [];
+  /** SG86: how many waves draw each audio track (its sounds are split that many more times). */
+  const wavesOf = (track: number) =>
+    overlays.filter((o) => o.item.type === 'wave' && o.item.track === track).length;
   const mainAudio = tracks.length || overlaySounds.length ? '[amain]' : '[aout]';
 
   const inputs: string[] = [];
@@ -132,8 +146,11 @@ export function compileProject(project: Project, options: RenderOptions): Render
     const d = num(itemDuration(item));
     const audioOut = `[a${i}]`;
     // With a look (pan & zoom, filters, fade) the item is made as [p<i>] and finished as [v<i>].
-    const look = lookChain(item, settings);
+    // SG80: Crop to fill with pan & zoom keeps the whole picture until the view is cut from it.
+    const cover = coverFor(item, project, options);
+    const look = lookChain(item, settings, cover);
     const vOut = look ? `[p${i}]` : `[v${i}]`;
+    const fit = cover ? coverFilter(cover, settings) : fitFilter(settings);
     if (item.type === 'video') {
       const k = inputIndex++;
       inputs.push(
@@ -144,13 +161,16 @@ export function compileProject(project: Project, options: RenderOptions): Render
         '-i',
         options.mediaPath(assetOf(item.assetId)),
       );
-      const setpts =
-        item.speed === 1 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(item.speed)}`;
+      const setpts = item.ramp
+        ? rampPts(item)
+        : item.speed === 1
+          ? 'setpts=PTS-STARTPTS'
+          : `setpts=(PTS-STARTPTS)/${num(item.speed)}`;
       // The last picture is held for any moment the file's pictures stop short of the clip's
       // length (a file's stated length can run a frame or two past its last picture: 9626/02
       // M/J/18 186MCP.wmv), so the clip is never shorter than planned and its last frame exists.
       filters.push(
-        `[${k}:v]${setpts},${turned(item)}${fitFilter(settings)},tpad=stop_mode=clone:stop_duration=${HOLD},trim=duration=${d}${vOut}`,
+        `[${k}:v]${setpts},${turned(item)}${fit},tpad=stop_mode=clone:stop_duration=${HOLD},trim=duration=${d}${vOut}`,
       );
       if (hasAudio) {
         if (soundOf(item)) {
@@ -168,7 +188,7 @@ export function compileProject(project: Project, options: RenderOptions): Render
     } else {
       if (item.type === 'image') {
         const k = loopImage(d, options.mediaPath(assetOf(item.assetId)));
-        filters.push(`[${k}:v]${turned(item)}${fitFilter(settings)},trim=duration=${d}${vOut}`);
+        filters.push(`[${k}:v]${turned(item)}${fit},trim=duration=${d}${vOut}`);
       } else {
         // Title slide: background (colour, picture or video), then its words on top.
         const words = item.text.trim() !== '';
@@ -246,6 +266,8 @@ export function compileProject(project: Project, options: RenderOptions): Render
   // V13: each music / voiceover / sound effect clip is read, shaped in its own time, moved to its start
   // (exact to the sample) and mixed over the clips' sound, which sets the length.
   const voiceover = tracks.filter((t) => t.track === 1);
+  // SG46: the times the clips' own sound is heard (an interview), for music lowered under it.
+  const clipSound = clipSoundTimes(project, total);
   tracks.forEach(({ item, track, heard }, j) => {
     const k = inputIndex++;
     const speed = item.speed ?? 1;
@@ -270,23 +292,44 @@ export function compileProject(project: Project, options: RenderOptions): Render
     const fadeIn = item.fadeIn > 0 ? `,afade=t=in:st=0:d=${num(item.fadeIn)}` : '';
     const fadeOut =
       item.fadeOut > 0 ? `,afade=t=out:st=${num(heard - item.fadeOut)}:d=${num(item.fadeOut)}` : '';
-    const ducking = track === 0 && item.duck && voiceover.length ? `,${duckFilter(voiceover)}` : '';
+    const under = duckTimes(item, voiceover, clipSound);
+    const ducking = track === 0 && item.duck && under.length ? `,${duckFilter(under)}` : '';
+    // SG86: a track drawn as a sound wave is split: once for the mix, once for each wave.
+    const waves = wavesOf(track);
+    const out = waves ? `[mm${j}]` : `[m${j}]`;
     filters.push(
-      `[${k}:a]asetpts=PTS-STARTPTS,${AUDIO_FORMAT}${tempo}${volume}${fadeIn}${fadeOut},adelay=${Math.round(item.start * SAMPLE_RATE)}S:all=1${changing}${ducking}[m${j}]`,
+      `[${k}:a]asetpts=PTS-STARTPTS,${AUDIO_FORMAT}${tempo}${volume}${fadeIn}${fadeOut},adelay=${Math.round(item.start * SAMPLE_RATE)}S:all=1${changing}${ducking}${out}`,
     );
+    if (waves) {
+      const copies = Array.from({ length: waves }, (_, w) => `[w${j}_${w}]`).join('');
+      filters.push(`[mm${j}]asplit=${waves + 1}[m${j}]${copies}`);
+    }
   });
+  /** SG86: which copy of its track's sounds each wave takes. */
+  const waveCopy = new Map<string, number>();
   // V20: each picture or video over the video is laid over the joined video between its start
   // and end, before the text, so text stays on top; a video's sound (when on) is mixed in.
   const overlaySoundLabels: string[] = [];
   overlays.forEach(({ item, shown }, j) => {
-    const path = options.mediaPath(assetOf(item.assetId));
-    let k: number;
-    if (item.type === 'image') k = loopImage(num(shown), path);
-    else {
-      k = inputIndex++;
-      inputs.push('-ss', num(item.in), '-t', num(shown), '-i', path);
+    let k = -1;
+    if (item.type === 'wave') {
+      const copy = waveCopy.get(String(item.track)) ?? 0;
+      waveCopy.set(String(item.track), copy + 1);
+      const sounds = tracks.flatMap((t, m) => (t.track === item.track ? [`[w${m}_${copy}]`] : []));
+      const mixed =
+        sounds.length > 1
+          ? `${sounds.join('')}amix=inputs=${sounds.length}:normalize=0,`
+          : `${sounds[0]}`;
+      filters.push(`${mixed}${waveFilter(item, settings)}[ov${j}]`);
+    } else {
+      const path = options.mediaPath(assetOf(item.assetId));
+      if (item.type === 'image') k = loopImage(num(shown), path);
+      else {
+        k = inputIndex++;
+        inputs.push('-ss', num(item.in), '-t', num(shown), '-i', path);
+      }
+      filters.push(`[${k}:v]${overlayPicture(item, settings)}[ov${j}]`);
     }
-    filters.push(`[${k}:v]${overlayPicture(item, settings)}[ov${j}]`);
     const from = j === 0 ? '[vjoin]' : `[ol${j - 1}]`;
     const to = j === overlays.length - 1 ? textBase : `[ol${j}]`;
     const end = item.start + overlayDuration(item);
@@ -337,7 +380,9 @@ export function compileProject(project: Project, options: RenderOptions): Render
           ...filters,
           `[vout]trim=start=${num(snapshotStretch(frameAt, settings.fps)[0])}:end=${num(snapshotStretch(frameAt, settings.fps)[1])}[snap]`,
         ].join(';'),
-        ...['-map', '[snap]', '-update', '1', '-an'],
+        // Passthrough: only the stretch's own frames are written. FFmpeg would otherwise repeat the
+        // first one for all the time before it (a snapshot at 28 s took more than a minute).
+        ...['-map', '[snap]', '-fps_mode', 'passthrough', '-update', '1', '-an'],
       ],
       duration: total,
       hasAudio: false,
@@ -389,12 +434,7 @@ function outputFilter(e: ExportSettings, s: ProjectSettings): string {
 /** Whether the exported file will have a sound track: a clip with sound, or music / voiceover heard. */
 export function projectHasSound(project: Project): boolean {
   const { main, audio } = project.timeline;
-  const clipSound = main.some(
-    (item) =>
-      item.type === 'video' &&
-      !item.muted &&
-      project.media.find((m) => m.id === item.assetId)?.hasAudio === true,
-  );
+  const clipSound = main.some((item) => clipHasSound(project, item));
   const total = mainTrackDuration(main);
   return (
     clipSound ||
@@ -405,7 +445,7 @@ export function projectHasSound(project: Project): boolean {
 
 /** V20: the pictures and videos over the video that start before it ends, and how long each is fed. */
 function shownOverlays(project: Project, total: Seconds): { item: OverlayItem; shown: Seconds }[] {
-  return (project.timeline.overlay ?? [])
+  return backToFront(project.timeline.overlay ?? [])
     .map((item) => ({ item, shown: Math.min(overlayDuration(item), total - item.start) }))
     .filter((o) => o.shown > 1e-6);
 }
@@ -444,19 +484,101 @@ function heardAudio(audio: Project['timeline']['audio'], total: Seconds): HeardA
   );
 }
 
-/** V13: −6 dB while any voiceover clip plays (timeline time). */
-function duckFilter(voiceover: HeardAudio[]): string {
-  const when = voiceover
-    .map(({ item, heard }) => `between(t,${num(item.start)},${num(item.start + heard)})`)
-    .join('+');
+/**
+ * A clip's own sound is heard: a video clip with sound, not removed, and (SG51) not during a
+ * speed ramp.
+ */
+export function clipHasSound(project: Project, item: MainItem): boolean {
+  return (
+    item.type === 'video' &&
+    !item.muted &&
+    !item.ramp &&
+    project.media.find((m) => m.id === item.assetId)?.hasAudio === true
+  );
+}
+
+/** A stretch of the timeline, [from, to). */
+type Span = [Seconds, Seconds];
+
+/** SG46: when the clips' own sound is heard: the main clips with sound, and videos over the video with theirs on. */
+function clipSoundTimes(project: Project, total: Seconds): Span[] {
+  const main = layoutMain(project.timeline.main)
+    .filter((l) => clipHasSound(project, l.item))
+    .map((l): Span => [l.start, l.end]);
+  const over = shownOverlays(project, total)
+    .filter((o) => overlayHasSound(project, o.item))
+    .map((o): Span => [o.item.start, o.item.start + o.shown]);
+  return [...main, ...over];
+}
+
+/** V13, SG46: what a music clip is lowered under: the voiceover (absent), the clips' sound, or both. */
+function duckTimes(item: AudioItem, voiceover: HeardAudio[], clips: Span[]): Span[] {
+  const spoken = voiceover.map(({ item: v, heard }): Span => [v.start, v.start + heard]);
+  if (item.duckUnder === 'clips') return clips;
+  if (item.duckUnder === 'both') return [...clips, ...spoken];
+  return spoken;
+}
+
+/** V13: −6 dB while any of these play (timeline time). */
+function duckFilter(spans: Span[]): string {
+  const when = spans.map(([from, to]) => `between(t,${num(from)},${num(to)})`).join('+');
   return `volume=-6dB:enable='${when}'`;
 }
 
+/**
+ * SG51: each frame of a ramped clip at its time on the timeline. The speed goes from a to b
+ * over the clip's length D, so the source time s(t) = a·t + k·t²/2 (k = (b − a) / D), and a
+ * frame read at s is shown at t = (√(a² + 2·k·s) − a) / k.
+ */
+function rampPts(clip: VideoClip): string {
+  const { from: a, to: b } = clip.ramp!;
+  const k = num((b - a) / itemDuration(clip));
+  return `setpts='(sqrt(${num(a * a)}+2*${k}*(PTS-STARTPTS)*TB)-${num(a)})/${k}/TB'`;
+}
+
+/**
+ * SG80: the size a picture covers the frame at (Crop to fill), kept whole so that pan & zoom can
+ * reach its sides; null when it is cropped first as before (another fit, no pan & zoom, a
+ * quarter turn, or the size unknown).
+ */
+interface Cover {
+  width: number;
+  height: number;
+}
+function coverFor(item: MainItem, project: Project, options: RenderOptions): Cover | null {
+  const s = project.settings;
+  if ((s.fit ?? 'letterbox') !== 'crop' || !item.panZoom || item.type === 'title') return null;
+  if (item.turn === 90 || item.turn === 270) return null;
+  const asset = project.media.find((m) => m.id === item.assetId);
+  const size = asset && options.mediaSize?.(asset);
+  if (!size || !(size.width > 0 && size.height > 0)) return null;
+  return coverSize(size, s);
+}
+
+/** SG80: a picture of `size` scaled to cover the frame, in even pixels (at least the frame). */
+export function coverSize(size: Cover, s: { width: number; height: number }): Cover {
+  const c = Math.max(s.width / size.width, s.height / size.height);
+  const even = (n: number) => 2 * Math.round(n / 2);
+  return {
+    width: Math.max(s.width, even(size.width * c)),
+    height: Math.max(s.height, even(size.height * c)),
+  };
+}
+
+/** SG80: as fitFilter, but scaled to cover the frame without cutting anything off. */
+function coverFilter(cover: Cover, s: ProjectSettings): string {
+  return `scale=${cover.width}:${cover.height},setsar=1,fps=${s.fps},format=yuv420p`;
+}
+
 /** Pan & zoom, filters and fade of one item, or '' when it has none (V7, V8, V15). */
-function lookChain(item: MainItem, s: ProjectSettings): string {
+function lookChain(item: MainItem, s: ProjectSettings, cover: Cover | null = null): string {
   const length = itemDuration(item);
   const parts: string[] = [];
-  if (item.panZoom) parts.push(panZoomFilter(item.panZoom, length, s));
+  if (item.panZoom) {
+    parts.push(
+      cover ? coverPanZoom(item.panZoom, length, s, cover) : panZoomFilter(item.panZoom, length, s),
+    );
+  }
   const effects = filtersFor(item.effects ?? []);
   if (effects) parts.push(effects);
   const fade = item.fade;
@@ -502,6 +624,56 @@ function panZoomFilter(
   const centre = (axis: 'x' | 'y', size: 'iw' | 'ih') =>
     `'max(0,min(${size}-${size}/zoom,(${lerp(pz.from[axis], pz.to[axis])})*${size}-${size}/zoom/2))'`;
   return `zoompan=z='${lerp(pz.from.zoom, pz.to.zoom)}':x=${centre('x', 'iw')}:y=${centre('y', 'ih')}:d=1:s=${s.width}x${s.height}:fps=${s.fps}`;
+}
+
+/**
+ * SG80: pan & zoom over a picture that covers the frame (Crop to fill). zoompan shows the view
+ * at the picture's own shape (its centre kept inside the picture), then the frame's shape is cut
+ * from it around the same centre, kept inside the picture too; the view of the frame's shape is
+ * always inside zoompan's, so nothing is missing.
+ */
+function coverPanZoom(pz: PanZoom, length: Seconds, s: ProjectSettings, cover: Cover): string {
+  const start = pz.start ?? 0;
+  const end = pz.end ?? length;
+  const at = (frame: string) =>
+    `min(max((${frame}/${s.fps}-${num(start)})/${num(end - start)},0),1)`;
+  const lerp = (a: number, b: number, frame: string) => `(${num(a)}+${num(b - a)}*${at(frame)})`;
+  const zoom = lerp(pz.from.zoom, pz.to.zoom, 'on');
+  const centre = (axis: 'x' | 'y', size: 'iw' | 'ih') =>
+    `'max(0,min(${size}-${size}/zoom,${lerp(pz.from[axis], pz.to[axis], 'on')}*${size}-${size}/zoom/2))'`;
+  // In the crop (n: its frame number, as on is zoompan's): where zoompan's view starts, where
+  // the frame's view starts (both in the covering picture's pixels), and the gap × the zoom.
+  const z = lerp(pz.from.zoom, pz.to.zoom, 'n');
+  const cut = (axis: 'x' | 'y') => {
+    const big = axis === 'x' ? cover.width : cover.height;
+    const small = axis === 'x' ? s.width : s.height;
+    const c = lerp(pz.from[axis], pz.to[axis], 'n');
+    const zoompanAt = `max(0,min(${big}-${big}/${z},${c}*${big}-${big}/${z}/2))`;
+    const frameAt = `max(0,min(${big}-${small}/${z},${c}*${big}-${small}/${z}/2))`;
+    return `'(${frameAt}-${zoompanAt})*${z}'`;
+  };
+  return (
+    `zoompan=z='${zoom}':x=${centre('x', 'iw')}:y=${centre('y', 'ih')}:d=1:s=${cover.width}x${cover.height}:fps=${s.fps},` +
+    `crop=${s.width}:${s.height}:x=${cut('x')}:y=${cut('y')}`
+  );
+}
+
+/** SG86: a sound wave of the mixed track at its size, its colour, see-through as set and faded. */
+function waveFilter(item: OverlayWave, s: ProjectSettings): string {
+  const { width, height } = waveSize(s, item.widthPercent);
+  const start = item.start;
+  const end = start + item.duration;
+  const see = item.opacity < 1 ? `,colorchannelmixer=aa=${num(item.opacity)}` : '';
+  const fadeIn = item.fadeIn ?? 0;
+  const fadeOut = item.fadeOut ?? 0;
+  const fades =
+    (fadeIn > 0 ? `,fade=t=in:st=${num(start)}:d=${num(fadeIn)}:alpha=1` : '') +
+    (fadeOut > 0 ? `,fade=t=out:st=${num(end - fadeOut)}:d=${num(fadeOut)}:alpha=1` : '');
+  const grow = overlayGrow(item);
+  return (
+    `showwaves=s=${width}x${height}:mode=cline:rate=${s.fps}:colors=0x${item.colour.slice(1)}:draw=full,format=rgba` +
+    `${see}${fades}${grow ? `,${grow}` : ''}`
+  );
 }
 
 /**

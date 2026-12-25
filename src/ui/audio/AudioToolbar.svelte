@@ -6,7 +6,7 @@
   import { AUDIO_EFFECTS } from '../../core/effects/registry.ts';
   import type { AudioEffectGroup } from '../../core/effects/types.ts';
   import Icon from '../Icon.svelte';
-  import { ui } from '../ui-state.svelte.ts';
+  import { showPlayhead, ui } from '../ui-state.svelte.ts';
   import { audioUi } from './audio-ui.svelte.ts';
 
   let { app }: { app: App } = $props();
@@ -59,7 +59,10 @@
     class="tbtn"
     aria-label="Skip to start"
     title="Skip to start"
-    onclick={() => audio.setPosition(0)}><Icon name="toStart" /></button
+    onclick={() => {
+      audio.setPosition(0);
+      showPlayhead();
+    }}><Icon name="toStart" /></button
   >
   {#if $store.playing}
     <button

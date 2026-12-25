@@ -178,6 +178,15 @@ export function printedSize(doc: AnimationDoc): { width: number; height: number 
     : null;
 }
 
+/** SG54: the most bleed an image may have, in mm (print shops ask for 3 to 5). */
+export const MAX_BLEED_MM = 25;
+
+/** SG54: the bleed in image px (0: none), at the image's resolution. */
+export function bleedPx(doc: AnimationDoc): number {
+  const { bleedMm, dpi } = graphicOf(doc);
+  return bleedMm ? (bleedMm / 25.4) * dpi : 0;
+}
+
 /** The settings of an image (an animation opened here is treated as a screen picture). */
 export const graphicOf = (doc: AnimationDoc): GraphicSettings =>
   doc.graphic ?? { dpi: SCREEN_DPI, units: 'px' };
@@ -196,9 +205,17 @@ export function setImage(
     units?: Unit;
     /** G6: the printed size as typed (absent from a change of size in px: forgotten). */
     size?: PrintedSize;
+    /** SG54: the bleed in mm (0: none). */
+    bleedMm?: number;
   },
 ): AnimationDoc {
   const graphic: GraphicSettings = { ...graphicOf(doc) };
+  if (change.bleedMm !== undefined) {
+    if (!Number.isFinite(change.bleedMm) || change.bleedMm < 0 || change.bleedMm > MAX_BLEED_MM)
+      throw new EditError(`The bleed must be between 0 and ${MAX_BLEED_MM} mm (3 mm is usual).`);
+    if (change.bleedMm === 0) delete graphic.bleedMm;
+    else graphic.bleedMm = change.bleedMm;
+  }
   if (change.size) graphic.size = { ...change.size };
   else if (change.width !== undefined || change.height !== undefined || change.dpi !== undefined)
     delete graphic.size;

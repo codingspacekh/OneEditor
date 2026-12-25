@@ -15,6 +15,7 @@ import {
 
 const hd = createProject({ name: 'p' }).settings; // 16:9, 1920 × 1080, 30 fps
 const fourThree = { ...hd, aspect: '4:3' as const, width: 960, height: 720 };
+const vertical = { ...hd, width: 1080, height: 1920 }; // a phone held upright
 const mp4: ExportSettings = defaultExport(hd);
 const tail = (s: ExportSettings, audio = true) => codecArgs(s, { hasAudio: audio });
 
@@ -133,6 +134,13 @@ describe('V17 presets, bit rates and estimated file size', () => {
     ['dvd-pal', hd, { container: 'mpg', width: 720, height: 576, fps: 25 }],
     ['dvd-ntsc', hd, { container: 'mpg', width: 720, height: 480, fps: 29.97 }],
     ['bluray', hd, { container: 'mp4', width: 1920, height: 1080, quality: 'best' }],
+    // Vertical (a phone's 9:16): the shorter side is limited, so nothing is made small.
+    ['youtube', vertical, { width: 1080, height: 1920 }],
+    ['youtube', { ...vertical, width: 2160, height: 3840 }, { width: 1080, height: 1920 }],
+    ['youtube', { ...hd, width: 3840, height: 2160 }, { width: 1920, height: 1080 }],
+    ['mobile-medium', vertical, { width: 540, height: 960 }],
+    ['mobile-small', vertical, { width: 360, height: 640 }],
+    ['bluray', vertical, { width: 1080, height: 1920 }],
   ] as const)('%s for a %o project', (id, settings, expected) => {
     expect(presetSettings(id, settings)).toMatchObject(expected);
   });

@@ -55,6 +55,8 @@ export const animUi = $state({
   focusText: 0,
   /** GB1 (M21): View ▸ Pixel grid: lines between the pixels from 800 % (Graphics mode). */
   pixelGrid: true,
+  /** SG69: View ▸ Safe zones: a phone video's cover's zones the apps cover (never exported). */
+  safeZones: false,
   /** 2026-11-18: the stage seen through the camera (a preview: editing is off meanwhile). */
   cameraView: false,
   /**

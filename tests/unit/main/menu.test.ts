@@ -40,6 +40,8 @@ describe('X3 native menus', () => {
     ['Export Video…', 'CmdOrCtrl+E', 'export'],
     ['Export Audio…', 'CmdOrCtrl+Shift+E', 'exportAudio'],
     ['Package Project…', 'CmdOrCtrl+Shift+P', 'package'],
+    ['Import Subtitles…', undefined, 'importSubtitles'],
+    ['Export Subtitles…', undefined, 'exportSubtitles'],
     ['New Animation', undefined, 'newAnimation'],
     ['Open Animation…', undefined, 'openAnimation'],
     ['Export Animation…', undefined, 'exportAnimation'],
@@ -95,6 +97,17 @@ describe('X3 native menus', () => {
     expect(send).toHaveBeenCalledWith('selectAll');
   });
 
+  it('SG57: Edit ▸ Paste in Place shows Ctrl+Shift+V and sends "pasteInPlace" (the page keeps the key, so a text box still pastes)', () => {
+    const send = vi.fn<(a: MenuAction) => void>();
+    const edit = items(find(menuTemplate('win32', send, false), 'Edit'));
+    const labels = edit.map((i) => i.label ?? i.role);
+    expect(labels.indexOf('Paste in Place')).toBe(labels.indexOf('paste') + 1);
+    const item = edit.find((i) => i.label === 'Paste in Place')!;
+    expect(item).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+V', registerAccelerator: false });
+    (item.click as () => void)();
+    expect(send).toHaveBeenCalledWith('pasteInPlace');
+  });
+
   it('Windows has Exit in the File menu; macOS quits from the app menu', () => {
     expect(
       items(
@@ -112,6 +125,19 @@ describe('X3 native menus', () => {
         ),
       ).some((i) => i.role === 'quit'),
     ).toBe(false);
+  });
+
+  it.each([
+    ['Rulers', 'rulers'],
+    ['Grid', 'grid'],
+    ['Snap', 'snap'],
+  ])('AN2 View ▸ %s sends "%s" to the page', (label, action) => {
+    const send = vi.fn<(a: MenuAction) => void>();
+    const item = items(find(menuTemplate('darwin', send, false), 'View')).find(
+      (i) => i.label === label,
+    )!;
+    (item.click as () => void)();
+    expect(send).toHaveBeenCalledWith(action);
   });
 
   it('developer tools appear only while developing', () => {
@@ -194,8 +220,12 @@ describe('X3 native menus', () => {
       ['Show / Hide Right Panel', 'CmdOrCtrl+Alt+2'],
       ['Show / Hide Timeline', 'CmdOrCtrl+Alt+3'],
       ['Reset Layout', undefined],
+      ['Rulers', undefined],
+      ['Grid', undefined],
+      ['Snap', undefined],
       ['Outline', 'Ctrl+Shift+Y'],
       ['Pixel Grid', undefined],
+      ['Safe Zones', undefined],
     ]);
     for (const i of ours) (i.click as () => void)();
     expect(send.mock.calls.map((c) => c[0])).toEqual([
@@ -203,8 +233,12 @@ describe('X3 native menus', () => {
       'toggleRight',
       'toggleBottom',
       'resetLayout',
+      'rulers',
+      'grid',
+      'snap',
       'outline',
       'pixelGrid',
+      'safeZones',
     ]);
   });
 

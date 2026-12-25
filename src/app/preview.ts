@@ -9,18 +9,21 @@ import {
   itemDuration,
   layoutMain,
   mainTrackDuration,
+  rampSourceTime,
+  rampSpeedAt,
   transitionOverlap,
 } from '../core/model/timeline.ts';
 import type { Id, MainItem, PanZoomFrame, TextEffects, TextStyle } from '../core/model/types.ts';
 import { volumeAt } from '../core/model/volume-changes.ts';
-import { previewFilter, transitionById } from '../core/effects/registry.ts';
+import { previewFilter, transitionById, whiteBalance } from '../core/effects/registry.ts';
 import { panZoomAt } from '../core/effects/panzoom.ts';
 import { turnStyle, type TurnStyle } from '../core/effects/turn.ts';
 import { textImageSize, type TextImageMode } from '../core/text/draw.ts';
 import { layoutText, type Measure } from '../core/text/layout.ts';
 import { motionWindow, revealEdge, textMotion } from '../core/text/motion.ts';
-import { overlayDuration } from '../core/model/overlay.ts';
-import { overlayBox } from '../core/render/overlay.ts';
+import { backToFront, overlayDuration } from '../core/model/overlay.ts';
+import { overlayBoxAt, waveSize } from '../core/render/overlay.ts';
+import { clipHasSound, coverSize } from '../core/render/compile.ts';
 import type { AppState } from './app.ts';
 
 /** How the clip looks at this moment (approximate preview of the export, ARCHITECTURE §7.3). */
@@ -31,12 +34,19 @@ export interface PreviewLook {
   fade: { colour: 'black' | 'white'; amount: number } | null;
   /** Pan & zoom view (V8): zoom and the centre of the view, 0–1. */
   view: PanZoomFrame | null;
+  /** SG50: the white balance's colour matrices the CSS filter points to (SVG feColorMatrix). */
+  balance?: { id: string; values: string }[];
 }
 
 interface Extras {
   look?: PreviewLook;
   /** V19: how the picture is turned and flipped (CSS), when it is. */
   turn?: TurnStyle;
+  /**
+   * SG80: Crop to fill with pan & zoom: the picture's size as it covers the frame (CSS, % of the
+   * frame), kept whole so the view can reach its sides; `look.view` is then in frame units.
+   */
+  cover?: { width: string; height: string };
   /** V9: the next clip coming in over this one during a transition. */
   incoming?: { frame: PreviewFrame; progress: number; transition: string; xfade: string };
 }
@@ -91,10 +101,57 @@ function lookOf(item: MainItem, offset: Seconds): PreviewLook | undefined {
     );
     fade = { colour, amount: Math.min(1, amount) };
   }
+  const balance = whiteBalance(item.effects ?? []);
   return {
     filter: previewFilter(item.effects ?? []),
     fade,
     view: item.panZoom ? panZoomAt(item.panZoom, offset, length) : null,
+    ...(balance.length ? { balance } : {}),
+  };
+}
+
+/**
+ * SG80: as the export (compile.ts coverPanZoom): with Crop to fill and pan & zoom, the picture
+ * covers the frame whole, and the view's centre is kept inside the picture. The view is given
+ * back in frame units (0–1 of the frame, beyond it on the picture's sides).
+ */
+function coverOf(
+  state: AppState,
+  item: MainItem,
+  offset: Seconds,
+): { cover: { width: string; height: string }; view: PanZoomFrame } | null {
+  const pz = item.panZoom;
+  if (!pz) return null;
+  const project = state.history.present;
+  const s = project.settings;
+  if ((s.fit ?? 'letterbox') !== 'crop' || item.type === 'title') return null;
+  if (item.turn === 90 || item.turn === 270) return null;
+  const size = state.assets[item.assetId]?.size;
+  if (!size) return null;
+  const c = coverSize(size, s);
+  // The view's zoom and centre as the student set them (not yet kept inside the frame's strip).
+  const start = pz.start ?? 0;
+  const end = pz.end ?? itemDuration(item);
+  const t = Math.min(1, Math.max(0, (offset - start) / (end - start)));
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+  const view = {
+    zoom: lerp(pz.from.zoom, pz.to.zoom),
+    x: lerp(pz.from.x, pz.to.x),
+    y: lerp(pz.from.y, pz.to.y),
+  };
+  const along = (centre: number, big: number, small: number) => {
+    const half = small / view.zoom / 2;
+    const at = Math.max(half, Math.min(big - half, centre * big));
+    return (small - big) / 2 / small + at / small;
+  };
+  const pc = (n: number) => `${Number((n * 100).toFixed(4))}%`;
+  return {
+    cover: { width: pc(c.width / s.width), height: pc(c.height / s.height) },
+    view: {
+      zoom: view.zoom,
+      x: along(view.x, c.width, s.width),
+      y: along(view.y, c.height, s.height),
+    },
   };
 }
 
@@ -102,9 +159,16 @@ function frameOf(state: AppState, index: number, offset: Seconds): PreviewFrame 
   const item = state.history.present.timeline.main[index]!;
   const frame = baseFrame(state, item, offset);
   if (frame.kind === 'empty') return frame;
-  const look = lookOf(item, offset);
+  let look = lookOf(item, offset);
   const turn = item.type === 'title' ? null : turnStyle(item, state.history.present.settings);
-  return { ...frame, ...(look ? { look } : {}), ...(turn ? { turn } : {}) };
+  const cover = look?.view ? coverOf(state, item, offset) : null;
+  if (look && cover) look = { ...look, view: cover.view };
+  return {
+    ...frame,
+    ...(look ? { look } : {}),
+    ...(turn ? { turn } : {}),
+    ...(cover ? { cover: cover.cover } : {}),
+  };
 }
 
 function baseFrame(state: AppState, item: MainItem, offset: Seconds): PreviewFrame {
@@ -121,13 +185,14 @@ function baseFrame(state: AppState, item: MainItem, offset: Seconds): PreviewFra
   const asset = project.media.find((m) => m.id === item.assetId);
   if (item.type === 'image')
     return { kind: 'image', src: toMediaUrl(asset?.path ?? ''), itemId: item.id };
-  // Matches the export: removed sound is silent (V13).
+  // Matches the export: removed sound is silent (V13), and so is a speed ramp (SG51), which
+  // plays at its speed of the moment.
   return videoFrame(
     state,
     item.assetId,
-    item.in + hit.offset * item.speed,
-    item.speed,
-    item.muted ? 0 : item.volume,
+    item.in + rampSourceTime(item, hit.offset),
+    rampSpeedAt(item, hit.offset),
+    item.muted || item.ramp ? 0 : item.volume,
     item.id,
   );
 }
@@ -233,7 +298,8 @@ export function textLayersAt(state: AppState, time: Seconds, measure: Measure): 
 /** V20: a picture or video over the video, where the export puts it (as % of the frame). */
 export interface OverlayLayer {
   itemId: Id;
-  kind: 'image' | 'video';
+  /** SG86: a sound wave is drawn (its `levels`, in `colour`), not shown from a file. */
+  kind: 'image' | 'video' | 'wave';
   src: string;
   left: string;
   top: string;
@@ -244,6 +310,28 @@ export interface OverlayLayer {
   /** A video: where in the file, and how loud (0 while its sound is off). */
   mediaTime?: Seconds;
   volume?: number;
+  /** SG86: a sound wave's colour and how loud its track is just now, oldest first (0–1). */
+  colour?: string;
+  levels?: number[];
+}
+
+/** SG86: the preview's wave: this many bars, each this long (seconds) of sound. */
+const WAVE_BARS = 24;
+const WAVE_STEP = 0.04;
+
+/** SG86: how loud an audio track is at `time` (from its sounds' peaks, 10 a second), 0–1. */
+function trackLevel(state: AppState, track: number, time: Seconds): number {
+  const project = state.history.present;
+  let level = 0;
+  for (const item of project.timeline.audio[track] ?? []) {
+    const offset = time - item.start;
+    if (offset < 0 || offset >= audioDuration(item)) continue;
+    const peaks = state.assets[item.assetId]?.peaks;
+    if (!peaks?.length) continue;
+    const at = Math.floor((item.in + offset * (item.speed ?? 1)) * 10);
+    level = Math.max(level, (peaks[Math.min(peaks.length - 1, at)] ?? 0) * item.volume);
+  }
+  return Math.min(1, level);
 }
 
 /**
@@ -256,14 +344,17 @@ export function overlaysAt(state: AppState, time: Seconds): OverlayLayer[] {
   const frame = { width: project.settings.width, height: project.settings.height };
   if (time >= mainTrackDuration(project.timeline.main)) return [];
   const pc = (n: number, of: number) => `${Number(((n / of) * 100).toFixed(4))}%`;
-  return (project.timeline.overlay ?? []).flatMap((item): OverlayLayer[] => {
+  return backToFront(project.timeline.overlay ?? []).flatMap((item): OverlayLayer[] => {
     const length = overlayDuration(item);
     const offset = time - item.start;
     if (offset < 0 || offset >= length) return [];
-    const status = state.assets[item.assetId];
-    const asset = project.media.find((m) => m.id === item.assetId);
-    if (!status?.size || !asset) return [];
-    const box = overlayBox(frame, status.size, item);
+    const status = item.type === 'wave' ? undefined : state.assets[item.assetId];
+    const asset =
+      item.type === 'wave' ? undefined : project.media.find((m) => m.id === item.assetId);
+    const size = item.type === 'wave' ? waveSize(frame, item.widthPercent) : status?.size;
+    if (!size || (item.type !== 'wave' && !asset)) return [];
+    // SG49, SG83: where it is just now, with its entrance or exit, moved across and down.
+    const box = overlayBoxAt(item, time, frame, size);
     const fadeIn = item.fadeIn ?? 0;
     const fadeOut = item.fadeOut ?? 0;
     const fade = Math.min(
@@ -279,6 +370,13 @@ export function overlaysAt(state: AppState, time: Seconds): OverlayLayer[] {
       height: pc(box.height, frame.height),
       opacity: Math.max(0, item.opacity * fade),
     };
+    if (item.type === 'wave') {
+      const levels = Array.from({ length: WAVE_BARS }, (_, i) =>
+        trackLevel(state, item.track, time - (WAVE_BARS - 1 - i) * WAVE_STEP),
+      );
+      return [{ ...place, kind: 'wave', src: '', colour: item.colour, levels }];
+    }
+    if (!asset || !status) return [];
     if (item.type === 'image') return [{ ...place, kind: 'image', src: toMediaUrl(asset.path) }];
     if (status.state !== 'ready' || !status.proxyPath) return [];
     return [
@@ -316,6 +414,26 @@ export function soundsAt(state: AppState, time: Seconds): PreviewSound[] {
   const playing = (start: Seconds, length: Seconds) =>
     time >= start && time < start + heard(start, length);
   const voiceover = project.timeline.audio[1].some((a) => playing(a.start, audioDuration(a)));
+  // SG46: the clips' own sound (a main clip with sound, or a video over the video with its on).
+  const clipSound =
+    project.timeline.main.length > 0 &&
+    (layoutMain(project.timeline.main).some(
+      (l) => time >= l.start && time < l.end && clipHasSound(project, l.item),
+    ) ||
+      (project.timeline.overlay ?? []).some(
+        (o) =>
+          o.type === 'video' &&
+          !o.muted &&
+          project.media.find((m) => m.id === o.assetId)?.hasAudio === true &&
+          time >= o.start &&
+          time < o.start + overlayDuration(o),
+      ));
+  const under = (item: { duckUnder?: 'clips' | 'both' }) =>
+    item.duckUnder === 'clips'
+      ? clipSound
+      : item.duckUnder === 'both'
+        ? clipSound || voiceover
+        : voiceover;
   return project.timeline.audio.flatMap((items, track) =>
     items.flatMap((item) => {
       const length = audioDuration(item);
@@ -329,7 +447,7 @@ export function soundsAt(state: AppState, time: Seconds): PreviewSound[] {
         item.fadeOut > 0 ? (until - offset) / item.fadeOut : 1,
         1,
       );
-      const ducked = track === 0 && item.duck && voiceover ? DUCK : 1;
+      const ducked = track === 0 && item.duck && under(item) ? DUCK : 1;
       return [
         {
           itemId: item.id,

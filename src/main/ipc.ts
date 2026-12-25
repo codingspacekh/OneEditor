@@ -5,7 +5,13 @@ import { EditError, JobCancelledError } from '../core/model/errors.ts';
 import type { AppPaths, Dialogs, JobHandle, MediaEngine, ProjectFiles } from '../core/ports.ts';
 import { toWire } from '../core/wire.ts';
 import { isPlaybackSample, type PlaybackSample } from '../core/animation/paint-meter.ts';
-import { MAX_PDF_INCHES, pdfPageHtml, type PdfPage } from '../core/graphics/pdf.ts';
+import {
+  fitPdfBoxes,
+  MAX_PDF_INCHES,
+  pdfLayout,
+  pdfPageHtml,
+  type PdfPage,
+} from '../core/graphics/pdf.ts';
 import { combineFilter } from '../core/image/combine.ts';
 import type { Updates } from './updates.ts';
 import { resizeCropFilter } from '../core/image/crop.ts';
@@ -226,6 +232,8 @@ export function registerIpc(s: MainServices): void {
     'dialog:exportAnimation': (name, format) => s.dialogs.exportAnimation(name, format),
     'dialog:openGraphic': () => s.dialogs.openGraphic(),
     'dialog:openSvg': () => s.dialogs.openSvg(),
+    'dialog:openSubtitles': () => s.dialogs.openSubtitles(),
+    'dialog:saveSubtitles': (name) => s.dialogs.saveSubtitles(name),
     'dialog:saveGraphic': (name) => s.dialogs.saveGraphic(name),
     'dialog:exportGraphic': (name, format) => s.dialogs.exportGraphic(name, format),
     'app:closeAnswer': async (close) => {
@@ -304,15 +312,19 @@ export function registerIpc(s: MainServices): void {
       await s.pageFiles.show(html, String(title), width, height);
       return null;
     },
-    'page:pdf': async (svg, width, height) => {
+    'page:pdf': async (svg, width, height, bleed = 0, marks = false) => {
       // G11 (M19): only an image's SVG, on a page a PDF can hold.
       const page = { width, height };
+      if (typeof bleed !== 'number' || !(bleed >= 0) || typeof marks !== 'boolean')
+        throw new EditError('The bleed must be a length of 0 or more.');
       if (typeof svg !== 'string' || !/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>/]/.test(svg))
         throw new EditError('Only an image can be saved as a PDF.');
       if (![width, height].every((n) => typeof n === 'number' && n > 0 && n <= MAX_PDF_INCHES))
         throw new EditError(`A PDF page is up to ${MAX_PDF_INCHES} inches on a side.`);
       if (!s.pageFiles.pdf) throw new EditError('Saving a PDF needs the OneEditor app.');
-      return s.pageFiles.pdf(pdfPageHtml(svg, page), page);
+      // SG54: on paper a little bigger, cut to the page exactly; a trim box and crop marks.
+      const layout = pdfLayout(page, bleed, marks);
+      return fitPdfBoxes(await s.pageFiles.pdf(pdfPageHtml(svg, layout), layout.paper), layout);
     },
     'project:saveImage': async (name, png) => {
       if (!/^[\w-]{1,100}$/.test(name)) throw new Error('A text picture needs a plain name.');

@@ -68,16 +68,23 @@ function marquee(shape: 'rect' | 'ellipse'): PixelToolHandler {
       let box: Rect | null = null;
       // Shift held from the start adds; it makes a square once let go and pressed again.
       let shiftFree = !e.shiftKey;
+      let square = false;
       p.track(
         (m) => {
           if (!m.shiftKey) shiftFree = true;
           const now = p.at(m);
           if (!box && !far(start, now, DRAG_PX, p.zoom)) return;
-          box = dragBox(start, now, m.shiftKey && shiftFree);
+          square = m.shiftKey && shiftFree;
+          box = dragBox(start, now, square);
           selUi.draft = shape === 'rect' ? boxPoints(box) : ellipsePoints(box);
         },
-        () => {
+        (u) => {
           selUi.draft = null;
+          // SG52: the box ends where the button was let go, not at the last move seen (moves
+          // come late or merged while the app is busy).
+          const end = p.at(u);
+          if (box || far(start, end, DRAG_PX, p.zoom))
+            box = dragBox(start, end, square || (u.shiftKey && shiftFree));
           if (!box || box.width === 0 || box.height === 0) return clicked(p.anim, opts.mode);
           if (shape === 'rect') p.anim.selectRect(box, opts);
           else p.anim.selectEllipse(box, opts);
@@ -100,8 +107,11 @@ const LASSO: PixelToolHandler = {
         points.push(now);
         selUi.draft = points.slice();
       },
-      () => {
+      (u) => {
         selUi.draft = null;
+        // SG52: to where the button was let go.
+        const end = p.at(u);
+        if (far(points.at(-1)!, end, 1, p.zoom)) points.push(end);
         if (points.length < 3) return clicked(p.anim, opts.mode);
         p.anim.selectLasso(points, opts);
       },

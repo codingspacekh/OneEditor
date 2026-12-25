@@ -204,8 +204,18 @@ describe('drawing and editing (AN3, AN4, AN6)', () => {
     expect(s.state().selection).toHaveLength(2);
     s.anim.group();
     expect(s.objects().map((o) => o.kind)).toEqual(['group']);
+    // SUGGESTIONS 42: its parts stay selected (with anything else that was), ready to recolour.
+    s.anim.addShape('rect', { x: 50, y: 50, width: 20, height: 20 });
+    s.anim.selectAll();
     s.anim.ungroup();
-    expect(s.objects().map((o) => o.kind)).toEqual(['star', 'rect']);
+    expect(s.objects().map((o) => o.kind)).toEqual(['star', 'rect', 'rect']);
+    expect(s.state().selection).toEqual(s.objects().map((o) => o.id));
+    s.anim.undo();
+    expect(s.objects().map((o) => o.kind)).toEqual(['group', 'rect']);
+    expect(s.state().selection).toEqual([s.objects()[1]!.id]);
+    s.anim.redo();
+    s.anim.select([s.objects()[2]!.id]);
+    s.anim.deleteSelection();
     s.anim.select([s.objects()[0]!.id]);
     s.anim.duplicate();
     expect(s.objects().map((o) => o.name)).toEqual(['Star', 'Star 2', 'Rectangle']);

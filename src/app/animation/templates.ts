@@ -4,28 +4,52 @@
 import type { AnimCommand } from '../animation-commands.ts';
 import { findObject } from '../../core/animation/layers.ts';
 import { markTemplate, placeTemplate } from '../../core/animation/template.ts';
-import type { Id, Picture } from '../../core/animation/types.ts';
+import type { Id, Picture, ViewSettings } from '../../core/animation/types.ts';
 import { EditError } from '../../core/model/errors.ts';
 import { newId } from '../../core/model/factory.ts';
 import { fileNameOf } from '../../core/project/relocate.ts';
 import type { AnimationContext } from './context.ts';
 
+/** AN2: how far apart the grid's lines can be, in px. */
+export const GRID_SIZE = { min: 2, max: 1000 };
+
 export function templateActions(ctx: AnimationContext) {
   const { store, patch, present, showError, run, services } = ctx;
   const { dialogs, engine } = services;
 
+  /** A view setting is kept with the file, but is not an edit: nothing to undo. */
+  function setView(change: (view: ViewSettings) => Partial<ViewSettings>): void {
+    store.update((s) => {
+      const doc = s.history.present;
+      const view = { ...doc.view, ...change(doc.view) };
+      return { ...s, history: { ...s.history, present: { ...doc, view } } };
+    });
+  }
+
   return {
+    /** AN2: View ▸ Rulers, Grid and Snap (to the grid, guides and objects together) on or off. */
+    toggleRulers: () => setView((v) => ({ rulers: !v.rulers })),
+    toggleGrid: () => setView((v) => ({ grid: { ...v.grid, show: !v.grid.show } })),
+    toggleSnap: () =>
+      setView(({ snap }) => {
+        const on = !(snap.grid || snap.guides || snap.objects);
+        return { snap: { ...snap, grid: on, guides: on, objects: on } };
+      }),
+
+    /** AN2: the gap between the grid's lines, in px; the grid is shown. Returns why it cannot. */
+    setGridSize(size: number): string | null {
+      if (!(size >= GRID_SIZE.min && size <= GRID_SIZE.max)) {
+        return `The grid spacing goes from ${GRID_SIZE.min} to ${GRID_SIZE.max} px.`;
+      }
+      setView((v) => ({ grid: { ...v.grid, size, show: true } }));
+      return null;
+    },
+
     /**
      * GV7: View ▸ Outline on or off. A view setting, kept with the file as the rulers and grid
      * are, but not an edit (nothing to undo, no unsaved work).
      */
-    toggleOutline(): void {
-      store.update((s) => {
-        const doc = s.history.present;
-        const view = { ...doc.view, wireframe: !doc.view.wireframe };
-        return { ...s, history: { ...s.history, present: { ...doc, view } } };
-      });
-    },
+    toggleOutline: () => setView((v) => ({ wireframe: !v.wireframe })),
 
     /**
      * GV8 *Place template…*: a picture chosen by the student on a new layer at the bottom named

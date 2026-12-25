@@ -109,11 +109,13 @@
 
   <div class="grid">
     {#if bitRates.length}
-      <span class="lbl">Bit rate</span>
+      <span class="lbl">Bit rate (kbps)</span>
       <div class="seg small" role="group" aria-label="Bit rate">
         {#each bitRates as k (k)}
-          <button aria-pressed={settings.bitRate === k} onclick={() => change({ bitRate: k })}
-            >{k} kbps</button
+          <button
+            aria-label="{k} kbps"
+            aria-pressed={settings.bitRate === k}
+            onclick={() => change({ bitRate: k })}>{k}</button
           >
         {/each}
       </div>
@@ -230,6 +232,17 @@
     align-items: center;
     gap: 10px;
     font-size: 12.5px;
+  }
+  .seg {
+    flex-wrap: wrap;
+    justify-self: start;
+  }
+  /* "128 kbps" and "M4A (MP4a)" stay on one line; a row too long for its place wraps instead. */
+  .seg > button {
+    white-space: nowrap;
+  }
+  .row > .seg {
+    flex: none;
   }
   .rates {
     display: grid;

@@ -17,6 +17,7 @@
     params: schema,
     initial,
     appliesTo,
+    scope,
     note,
     link,
     preview,
@@ -32,6 +33,8 @@
     params: Record<string, ParamSpec>;
     initial: Params;
     appliesTo: string;
+    /** What Apply does and where, when it is not "Applies to …" (Insert silence). */
+    scope?: string;
     note?: (params: Params) => string | null;
     link?: (params: Params, changed: string) => Params;
     preview?: (params: Params) => string | null;
@@ -111,7 +114,7 @@
         ><Icon name="play" size={12} /> Preview</button
       >
     {/if}
-    <span class="hint">Applies to {appliesTo}</span>
+    <span class="hint">{scope ?? `Applies to ${appliesTo}`}</span>
     <span class="spacer"></span>
     <button onclick={onclose}>Cancel</button>
     <button class="primary" onclick={onApply}>Apply</button>

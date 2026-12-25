@@ -15,6 +15,8 @@ export const ui = $state({
   inspectorTab: 'clip' as InspectorTab,
   /** Timeline snapping (trim handles, dragging captions). */
   snap: true,
+  /** Goes up each time a button asks the timeline to scroll to the playhead (showPlayhead). */
+  playheadAsked: 0,
   /** Show the 5 % safe area on the preview. */
   safeArea: false,
   /** Learn mode's tab: screen 21, screen 22, animation theory, graphics theory (GL1) or the task checker. */
@@ -33,6 +35,11 @@ export const ui = $state({
 
 /** How long the mouse rests on a button before its tooltip shows (the built-in one is slower). */
 export const TOOLTIP_DELAY = 400;
+
+/** The timeline (or Audio mode's tracks) scrolls to the playhead, if it is out of sight. */
+export function showPlayhead(): void {
+  ui.playheadAsked++;
+}
 
 /** N15: shows a Learn page in place of the editor, remembering the editor to go back to. */
 export function openLearn(tab: LearnTab): void {

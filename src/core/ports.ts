@@ -64,6 +64,8 @@ export interface RenderVideoOptions {
   format?: ExportSettings;
   /** The pictures of the project's text, by title / text item id (see TextRenderer). */
   textImages?: Record<string, TextImage>;
+  /** SG80: the pixel size of each picture and video (by media id), when known from the probe. */
+  mediaSizes?: Record<string, { width: number; height: number }>;
 }
 
 /** A1: a sound decoded for editing — one array of samples (−1…1) per channel. */
@@ -248,6 +250,10 @@ export interface Dialogs {
   openGraphic(): Promise<string | null>;
   /** GV6 (M19): *Import SVG…* — an SVG file whose shapes join the drawing. */
   openSvg(): Promise<string | null>;
+  /** SG45: a subtitle file (SRT or VTT) to load as subtitles. */
+  openSubtitles(): Promise<string | null>;
+  /** SG45: where to save the subtitles; the file type chosen (.srt or .vtt) sets the format. */
+  saveSubtitles(suggestedName: string): Promise<string | null>;
   /** G1 (M18): where to save an image. */
   saveGraphic(suggestedName: string): Promise<string | null>;
   /** G11 (M18): where to save an exported image; the file type follows the format. */
@@ -300,7 +306,12 @@ export interface PageAssets {
    * G11 (M19): an image's SVG printed as a PDF (vector kept) on a page of `page` inches with no
    * margins, its background printed (the main process prints it in a hidden window).
    */
-  svgToPdf(svg: string, page: { width: number; height: number }): Promise<Uint8Array>;
+  svgToPdf(
+    svg: string,
+    page: { width: number; height: number },
+    /** SG54: inches of each edge cut off after printing (a trim box), and crop marks. */
+    print?: { bleed: number; marks: boolean },
+  ): Promise<Uint8Array>;
 }
 
 /** AN15: draws an animation's stage at a frame as a picture (an OffscreenCanvas in the app). */

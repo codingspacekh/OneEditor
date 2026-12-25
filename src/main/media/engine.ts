@@ -9,6 +9,7 @@ import type { Seconds } from '../../core/model/time.ts';
 import { deinterleave, interleave } from '../../core/audio/pcm.ts';
 import { MediaError } from '../../core/model/errors.ts';
 import type { JobHandle, MediaEngine, ProbeInfo } from '../../core/ports.ts';
+import type { MediaAsset } from '../../core/model/types.ts';
 import { audioCodecArgs, validateAudioExport } from '../../core/render/audio-formats.ts';
 import {
   fromProjectPath,
@@ -190,11 +191,12 @@ export function createNodeMediaEngine(
       return path;
     },
 
-    async renderFrame(project, time, wanted, { projectDir, textImages }) {
+    async renderFrame(project, time, wanted, { projectDir, textImages, mediaSizes }) {
       const plan = compileProject(project, {
         mediaPath: (asset) => fromProjectPath(projectDir, asset.path),
         frameAt: time,
         ...(textImages ? { textImages } : {}),
+        ...(mediaSizes ? { mediaSize: (asset: MediaAsset) => mediaSizes[asset.id] } : {}),
       });
       await mkdir(dirname(wanted), { recursive: true });
       let output = wanted;
@@ -204,13 +206,14 @@ export function createNodeMediaEngine(
       return output;
     },
 
-    renderVideo(project, output, { projectDir, format, textImages }) {
+    renderVideo(project, output, { projectDir, format, textImages, mediaSizes }) {
       const compile = (encoder: string) =>
         compileProject(project, {
           mediaPath: (asset) => fromProjectPath(projectDir, asset.path),
           videoEncoder: encoder,
           ...(format ? { format } : {}),
           ...(textImages ? { textImages } : {}),
+          ...(mediaSizes ? { mediaSize: (asset: MediaAsset) => mediaSizes[asset.id] } : {}),
         });
       let plan;
       try {

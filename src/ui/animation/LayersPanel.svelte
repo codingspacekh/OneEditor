@@ -255,6 +255,15 @@
           {#if current.pixels.mask}
             <button
               class="sm"
+              class:on={$store.editingMask}
+              aria-pressed={$store.editingMask === true}
+              title={$store.editingMask
+                ? 'You are painting on the mask. Click to paint on the picture.'
+                : 'Paint on the layer mask instead of the picture: black hides, white shows'}
+              onclick={() => anim.editLayerMask(!$store.editingMask)}>Paint on mask</button
+            >
+            <button
+              class="sm"
               title="Apply the layer mask: what it hides becomes transparent"
               onclick={() => anim.removeLayerMask(current.id, true)}>Apply mask</button
             >
@@ -289,6 +298,12 @@
         >
       </div>
     </div>
+    {#if $store.editingMask}
+      <p class="mask-hint">
+        Painting on the mask: black hides, white shows. Click <b>Paint on mask</b> again to paint on the
+        picture.
+      </p>
+    {/if}
     {#if lookError}<p class="error" role="alert">{lookError}</p>{/if}
   {/if}
   <ul
@@ -723,6 +738,12 @@
   }
   .cmds > button:last-child:nth-child(odd) {
     grid-column: 1 / -1;
+  }
+  .mask-hint {
+    margin: 0;
+    padding: 6px 12px;
+    color: var(--tx-2);
+    font-size: 12px;
   }
   @container layers (min-width: 300px) {
     .cmds {
