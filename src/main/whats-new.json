@@ -1,4 +1,17 @@
 {
+  "1.6.2": [
+    "Captions: Duplicate a caption, a new caption starts with the last one's style, and subtitles load from and save to SRT and VTT files",
+    "Text and pictures over the video can Move right as well as down; pictures over the video slide or grow in and out, and two can be over the video at once",
+    "Sound: Add voiceover; the music can be lowered under the clips' own sound too; Echo and Reverb ring on past a clip's end; a moving sound wave over the video for podcast clips",
+    "Speed: up to 16× for clips without sound, and a smooth speed ramp inside one clip; Repeat ×2, ×3 or Loop to fill for a short clip",
+    "Warmth and Tint in Colour correction; in a vertical project pan and zoom reach the whole picture and the preview follows Crop to fill",
+    "Moves with this: a lower third's panel and its words start, last and fade together",
+    "Graphics: Spot heal; round line ends and corners; a Hand-drawn outline; View ▸ Rulers, Grid, Snap and Safe zones for phone videos; a layer mask can be painted on",
+    "Print: PDF bleed with crop marks, and the page exactly the size you typed",
+    "Export at several widths at once, a part of the canvas, slices, or one file per word for numbered badges",
+    "A resized photo stays sharp (it is always made again from the original); cut-out shapes keep their holes when resized; copies are numbered once; fonts like Anton sit inside their text box",
+    "Many smaller fixes found while writing the lesson guides"
+  ],
   "1.6.1": [
     "Animation: the Layers panel lists each layer's objects: click to select, double-click to rename, the bin to delete",
     "The pen: click and drag to pull a curve; choosing another tool (or Enter) keeps the path, Escape throws it away; drag a segment of a selected path to bend it",
